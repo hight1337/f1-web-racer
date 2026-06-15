@@ -1,17 +1,15 @@
-﻿import { GREEN_HI, GREEN_LO, PERFECT_HI, PERFECT_LO } from "../game/launch";
-import { TOP_SPEED } from "../game/physics";
+﻿import { GEAR_COUNT, engineState } from "../game/engineModel";
+import { GREEN_HI, GREEN_LO, PERFECT_HI, PERFECT_LO } from "../game/launch";
 import type { SectionSplit } from "../game/raceTracker";
 import { Track } from "../game/track";
 import { formatTime } from "../game/utils";
 
-// tachometer dial: 0-12 (x1000 rpm), redline at 10.5
-const DIAL_MAX = 12;
-const REDLINE = 10.5;
+// tachometer dial scaled to the F1 1.6 V6 turbo hybrid: 0-16 (x1000 rpm),
+// redline 14.5, the 15k regulation cap sitting at the top of the red
+const DIAL_MAX = 16;
+const REDLINE = 14.5;
 const DIAL_START = (135 * Math.PI) / 180; // lower-left, sweeping clockwise
 const DIAL_SWEEP = (270 * Math.PI) / 180;
-const GEARS = 8;
-const IDLE_RPM = 4; // x1000
-const SHIFT_RPM = 11.8; // x1000 at the top of each gear
 
 export interface HudCar {
   x: number;
@@ -226,7 +224,7 @@ export class Hud {
     ctx.drawImage(this.dialFace, 0, 0);
 
     const ms = Math.abs(kmhSigned) / 3.6;
-    const gearLen = TOP_SPEED / GEARS;
+    const es = engineState(ms);
     let rpm: number;
     let needleColor = "#ff2a20";
     if (this.launchRpm !== null) {
@@ -236,9 +234,8 @@ export class Hud {
       needleColor =
         rpm > GREEN_HI ? "#ff2a20" : rpm >= GREEN_LO ? "#21d448" : "#ffffff";
     } else {
-      // fake-gearbox rpm, matching the audio model
-      const frac = (ms % gearLen) / gearLen;
-      rpm = ms < 0.6 ? IDLE_RPM : Math.min(DIAL_MAX, 5 + frac * (SHIFT_RPM - 5));
+      // real revs from the shared engine model (same source the audio screams to)
+      rpm = es.rpm / 1000;
     }
     const ang = DIAL_START + (rpm / DIAL_MAX) * DIAL_SWEEP;
 
@@ -264,7 +261,7 @@ export class Hud {
         ? "R"
         : ms < 0.6
           ? "N"
-          : String(Math.min(GEARS, Math.floor(ms / gearLen) + 1));
+          : String(Math.min(GEAR_COUNT, es.gear + 1));
     ctx.textAlign = "center";
     ctx.fillStyle = "#ffffff";
     ctx.font = "800 21px 'Chakra Petch','Segoe UI',sans-serif";

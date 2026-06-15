@@ -4,23 +4,24 @@
  * At lights-out the revs are sampled: land them in the green band for a small
  * launch boost, over-rev into the red and the tyres spin (a small penalty).
  *
- * RPM here is in the same x1000 units as the HUD tachometer (0..12, redline at
- * 10.5), so the band drawn on the dial lines up with these thresholds. This is
+ * RPM here is in the same x1000 units as the HUD tachometer (0..16, redline at
+ * 14.5), so the band drawn on the dial lines up with these thresholds. This is
  * the single source of truth shared by the launch logic (game) and the dial
  * overlay (hud).
  */
 
-/** resting idle revs on the grid, x1000 */
+/** resting idle revs on the grid, x1000 (matches the engine model's ~4k idle) */
 export const REV_IDLE = 4;
 /** asymptote the revs climb toward at full throttle — sits in the over-rev
  *  zone, so simply pinning the throttle bogs you down; you must feather */
-export const REV_CEIL = 11.2;
+export const REV_CEIL = 14;
 
-// the green launch window and its bright "perfect" core, x1000
-export const GREEN_LO = 8.0;
-export const PERFECT_LO = 8.9;
-export const PERFECT_HI = 9.8;
-export const GREEN_HI = 10.3;
+// the green launch window and its bright "perfect" core, x1000 — scaled to the
+// V6 turbo tach (0..16, redline 14.5) so the band sits high on the dial
+export const GREEN_LO = 10.5;
+export const PERFECT_LO = 11.4;
+export const PERFECT_HI = 12.6;
+export const GREEN_HI = 13.5;
 
 // how fast the revs chase their target (1/s). The fall is deliberately gentle
 // — slower than the rise near the launch band — so releasing the throttle lets
