@@ -12,7 +12,7 @@ export const NET_BROADCAST_HZ = 20;
 // measured network jitter instead of using a fixed buffer.
 
 /** grid-prep window before the start lights begin */
-export const PREP_MS = 10_000;
+export const PREP_MS = 5_000;
 /** the 5 red lights come on across this window */
 export const LIGHTS_MS = 4000;
 /** random hold after all 5 lights are lit, before lights-out (F1-style) */

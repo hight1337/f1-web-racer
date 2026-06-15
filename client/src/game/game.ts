@@ -204,7 +204,7 @@ export class Game {
     const elapsed = t - this.countdownT0;
     if (elapsed < this.prepMs) {
       const secs = Math.ceil((this.prepMs - elapsed) / 1000);
-      this.cfg.hud.centerText(String(secs), secs <= 3 ? "#ff2a1c" : "#ffffff");
+      this.cfg.hud.prepBanner(secs);
       this.trackVis.setStartLights(0, false);
     } else {
       this.cfg.hud.centerText("");

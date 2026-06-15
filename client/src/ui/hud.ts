@@ -136,9 +136,24 @@ export class Hud {
   }
 
   centerText(text: string, color = "#ffffff") {
+    this.elCenter.classList.remove("prep");
     this.elCenter.textContent = text;
     this.elCenter.style.color = color;
     this.elCenter.classList.toggle("hidden", text === "");
+  }
+
+  /**
+   * Pre-lights grid prep: a labelled "GET READY" with seconds, visually
+   * distinct from the lights/GO so nobody mistakes it for the actual start.
+   */
+  prepBanner(secs: number) {
+    this.elCenter.classList.add("prep");
+    this.elCenter.style.color = "#ffffff";
+    this.elCenter.classList.remove("hidden");
+    this.elCenter.innerHTML =
+      `<span class="prep-label">GET READY</span>` +
+      `<span class="prep-secs">${secs}</span>` +
+      `<span class="prep-hint">watch the lights</span>`;
   }
 
   // ---- speedometer gauge ---------------------------------------------------
