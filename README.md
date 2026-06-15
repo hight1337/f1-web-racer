@@ -10,9 +10,20 @@
 ![Node.js](https://img.shields.io/badge/Node.js-339933?logo=node.js&logoColor=white)
 ![WebSocket](https://img.shields.io/badge/WebSocket-realtime-e10600)
 
+▶️ **[Play the live version → f1-web-racer.onrender.com](https://f1-web-racer.onrender.com)**
+
 </div>
 
 ---
+
+## 🌐 Live version
+
+The game is deployed and playable now at
+**<https://f1-web-racer.onrender.com>** — no install required. Open it, hit
+**CREATE RACE**, and share the 4-letter code with friends to race together.
+
+> Hosted on Render's free tier, so the first request after a period of
+> inactivity may take ~30s to wake the server.
 
 ## ✨ Features
 
