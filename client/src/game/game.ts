@@ -10,7 +10,7 @@ import {
 } from "@f1web/shared";
 import { EngineAudio } from "../audio/engine";
 import { Hud, HudCar } from "../ui/hud";
-import { TouchControls } from "../ui/touch";
+import { IS_TOUCH, TouchControls } from "../ui/touch";
 import { buildCarVisual, CarVisual, CAR_VISUAL_SCALE } from "./carMesh";
 import { TireSmoke } from "./effects";
 import { ChaseCamera } from "./camera";
@@ -223,13 +223,61 @@ export class Game {
   private revActive = false;
   /** throttle held this frame for the rev (also drives the standstill audio) */
   private revThrottle = 0;
+  /** solo only: a start sequence deferred until the phone is held landscape */
+  private pendingStart: { prepMs: number; lightsMs: number } | null = null;
+  private orientationMql: MediaQueryList | null = null;
+
+  /** a touch device held in phone-portrait (where the rotate nudge shows) */
+  private needsLandscape(): boolean {
+    return (
+      IS_TOUCH &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(orientation: portrait) and (max-width: 600px)").matches
+    );
+  }
+
+  // fires when orientation/size changes while a start is parked — once the
+  // phone is landscape, run the full countdown from the top
+  private onOrientation = () => {
+    if (!this.pendingStart || this.needsLandscape()) return;
+    const p = this.pendingStart;
+    this.pendingStart = null;
+    this.teardownOrientationWatch();
+    this.startCountdown(p.prepMs, p.lightsMs, true);
+  };
+
+  private teardownOrientationWatch() {
+    this.orientationMql?.removeEventListener("change", this.onOrientation);
+    this.orientationMql = null;
+    window.removeEventListener("resize", this.onOrientation);
+  }
 
   /**
    * Start sequence: a prep window (big on-screen count so everyone settles
    * on the grid), then the 5 red lights, then — after a random hold nobody
    * can anticipate — lights out.
+   *
+   * Solo races (localGo) parked in phone-portrait wait for landscape before
+   * the lights ever start — racing one-handed in portrait isn't playable, so
+   * the grid holds until the player rotates. Online can't wait (the rest of
+   * the grid is already launching), so it always runs immediately.
    */
   startCountdown(prepMs: number, lightsMs: number, localGo: boolean) {
+    if (localGo && this.needsLandscape()) {
+      this.pendingStart = { prepMs, lightsMs };
+      this.cfg.hud.centerText("");
+      this.cfg.hud.setLaunchRev(null);
+      if (!this.orientationMql && typeof window.matchMedia === "function") {
+        this.orientationMql = window.matchMedia(
+          "(orientation: portrait) and (max-width: 600px)",
+        );
+        this.orientationMql.addEventListener("change", this.onOrientation);
+        // some mobile browsers don't fire matchMedia change on rotate — back
+        // it up with the resize that always accompanies an orientation flip
+        window.addEventListener("resize", this.onOrientation);
+      }
+      return;
+    }
     this.countdownT0 = performance.now();
     this.prepMs = prepMs;
     this.lightsMs = lightsMs;
@@ -292,6 +340,8 @@ export class Game {
     this.cfg.hud.centerText("GO!", "#21d448");
     this.audio.start();
     this.timers.push(setTimeout(() => this.cfg.hud.centerText(""), 900));
+    // the controls hint has done its job on the grid — fade it once underway
+    this.timers.push(setTimeout(() => this.cfg.hud.fadeHelp(), 2200));
   }
 
   getNetState(): NetCarState {
@@ -584,6 +634,7 @@ export class Game {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.timers.forEach(clearTimeout);
+    this.teardownOrientationWatch();
     this.input.detach();
     this.input.setTouch(null);
     if (this.cfg.touch) {

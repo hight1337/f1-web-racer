@@ -39,21 +39,40 @@ export class TouchControls {
     brake: 0,
   };
   private root = document.getElementById("touch-controls")!;
+  private actionsEl = document.getElementById("tc-actions")!;
   private actions: TouchActions = {};
 
   constructor() {
     (["left", "right", "gas", "brake"] as HoldCtrl[]).forEach((c) =>
       this.bindHold(c),
     );
+
+    // the fold-out menu toggle (hamburger ↔ close)
+    const toggle = document.getElementById("tc-menu-toggle");
+    toggle?.addEventListener("pointerup", (e) => {
+      e.preventDefault();
+      this.setMenuOpen(!this.actionsEl.classList.contains("open"));
+    });
+    toggle?.addEventListener("contextmenu", (e) => e.preventDefault());
+
     this.root.querySelectorAll<HTMLButtonElement>(".tc-mini").forEach((b) => {
       const act = b.dataset.act as keyof TouchActions;
       // fire on release so it reads as a deliberate tap, not a slide-through
       b.addEventListener("pointerup", (e) => {
         e.preventDefault();
         this.actions[act]?.();
+        // a choice was made — fold the menu back so it stops eating space
+        this.setMenuOpen(false);
       });
       b.addEventListener("contextmenu", (e) => e.preventDefault());
     });
+  }
+
+  private setMenuOpen(open: boolean) {
+    this.actionsEl.classList.toggle("open", open);
+    document
+      .getElementById("tc-menu-toggle")
+      ?.setAttribute("aria-expanded", String(open));
   }
 
   /** a press-and-hold button (steer/pedal) that owns one slot of `state` */
@@ -92,6 +111,7 @@ export class TouchControls {
   /** show only on touch devices; always clears held state when hidden */
   setVisible(v: boolean) {
     this.root.classList.toggle("hidden", !(v && IS_TOUCH));
+    this.setMenuOpen(false);
     if (!v) this.releaseAll();
   }
 

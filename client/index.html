@@ -27,15 +27,18 @@
 
     <!-- in-race HUD -->
     <div id="hud" class="hidden">
+      <!-- legibility scrims: keep white HUD text readable over bright sky/track -->
+      <div id="hud-scrim-top" aria-hidden="true"></div>
+      <div id="hud-scrim-bottom" aria-hidden="true"></div>
       <div id="hud-topleft">
-        <div id="hud-pos">P1</div>
-        <div id="hud-lap">LAP 1/3</div>
+        <div id="hud-pos"><span class="pos-p">P</span><span id="hud-pos-n">1</span></div>
+        <div id="hud-lap">READY</div>
       </div>
       <div id="hud-times">
         <div><span class="tlabel">TIME</span><span id="time-cur">--:--.---</span></div>
         <div><span class="tlabel">LAST</span><span id="time-last">--:--.---</span></div>
         <div><span class="tlabel">BEST</span><span id="time-best">--:--.---</span></div>
-        <div><span class="tlabel">SECTOR</span><span id="time-sector">S1  --:--.---</span></div>
+        <div class="trow-sector"><span class="tlabel">SECTOR</span><span id="time-sector">S1  --:--.---</span></div>
       </div>
       <canvas id="speedo" width="210" height="182"></canvas>
       <span id="speed-val" class="hidden">0</span>
@@ -44,28 +47,46 @@
       <div id="hud-split" class="hidden"></div>
       <div id="hud-wrongway" class="hidden">WRONG WAY</div>
       <div id="hud-finish-count" class="hidden"></div>
-      <div id="hud-help">WASD / arrows — drive&nbsp;&nbsp;on the lights: feather W to the green for a launch&nbsp;&nbsp;R — reset&nbsp;&nbsp;L — racing line&nbsp;&nbsp;M — mute&nbsp;&nbsp;Esc — leave</div>
+      <div id="hud-help">
+        <div class="help-tip">
+          <span class="help-tip-dot"></span>
+          On the lights — <strong>feather the throttle to the green</strong> for a launch
+        </div>
+        <div class="help-keys">
+          <span class="kgrp"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><b>Drive</b></span>
+          <span class="kgrp"><kbd>R</kbd><b>Reset</b></span>
+          <span class="kgrp"><kbd>L</kbd><b>Racing line</b></span>
+          <span class="kgrp"><kbd>M</kbd><b>Mute</b></span>
+          <span class="kgrp"><kbd>Esc</kbd><b>Leave</b></span>
+        </div>
+      </div>
     </div>
 
     <!-- on-screen touch controls (phones / tablets) -->
     <div id="touch-controls" class="hidden">
-      <div class="tc-actions">
-        <button class="tc-mini" data-act="line" type="button" aria-label="Toggle racing line">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18C9 18 8 6 13 6s3 12 7 12" /></svg>
-          <span>LINE</span>
+      <!-- secondary actions tuck into a fold-out menu so they don't eat HUD space -->
+      <div class="tc-actions" id="tc-actions">
+        <button class="tc-menu-toggle" id="tc-menu-toggle" type="button" aria-label="Race menu" aria-expanded="false">
+          SETTINGS
         </button>
-        <button class="tc-mini" data-act="mute" type="button" aria-label="Mute engine">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h3l4 4V5L7 9H4z" /><path d="M16 10l4 4M20 10l-4 4" /></svg>
-          <span>MUTE</span>
-        </button>
-        <button class="tc-mini" data-act="reset" type="button" aria-label="Reset car">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2-4.9" /><path d="M17 3v4h-4" /></svg>
-          <span>RESET</span>
-        </button>
-        <button class="tc-mini tc-exit" data-act="leave" type="button" aria-label="Leave race">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8" /><path d="M13 12h8M18 9l3 3-3 3" /></svg>
-          <span>EXIT</span>
-        </button>
+        <div class="tc-menu" id="tc-menu">
+          <button class="tc-mini" data-act="line" type="button" aria-label="Toggle racing line">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18C9 18 8 6 13 6s3 12 7 12" /></svg>
+            <span>LINE</span>
+          </button>
+          <button class="tc-mini" data-act="mute" type="button" aria-label="Mute engine">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h3l4 4V5L7 9H4z" /><path d="M16 10l4 4M20 10l-4 4" /></svg>
+            <span>MUTE</span>
+          </button>
+          <button class="tc-mini" data-act="reset" type="button" aria-label="Reset car">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2-4.9" /><path d="M17 3v4h-4" /></svg>
+            <span>RESET</span>
+          </button>
+          <button class="tc-mini tc-exit" data-act="leave" type="button" aria-label="Leave race">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8" /><path d="M13 12h8M18 9l3 3-3 3" /></svg>
+            <span>EXIT</span>
+          </button>
+        </div>
       </div>
       <div class="tc-steer">
         <button class="tc-btn tc-left" data-ctrl="left" type="button" aria-label="Steer left">

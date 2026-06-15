@@ -674,19 +674,46 @@ li.p1 {
   font-variant-numeric: tabular-nums;
 }
 
-#hud-topleft {
+/* thin gradient scrims top & bottom so the white HUD reads over a bright sky
+   or pale concrete without dimming the whole scene (corners only, fades fast) */
+#hud-scrim-top,
+#hud-scrim-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 168px;
+  pointer-events: none;
+}
+
+#hud-scrim-top {
+  top: 0;
+  background: linear-gradient(180deg, rgba(6, 6, 10, 0.42), transparent);
+}
+
+#hud-scrim-bottom {
+  bottom: 0;
+  background: linear-gradient(0deg, rgba(6, 6, 10, 0.5), transparent);
+}
+
+/* shared glass-card look for the HUD readout panels */
+#hud-topleft,
+#hud-times {
   position: absolute;
   top: 16px;
-  left: 18px;
-  background: linear-gradient(160deg, rgba(20, 20, 30, 0.55), rgba(10, 10, 16, 0.65));
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: linear-gradient(160deg, rgba(22, 22, 32, 0.62), rgba(9, 9, 15, 0.72));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid var(--line);
   border-left: 3px solid var(--red);
-  border-radius: 12px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
-  padding: 10px 18px 8px;
+  border-radius: 13px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+#hud-topleft {
+  left: 18px;
+  padding: 9px 18px 8px;
   text-align: center;
+  min-width: 84px;
 }
 
 #hud-pos {
@@ -696,32 +723,50 @@ li.p1 {
   font-style: italic;
   line-height: 1;
   color: #fff;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+}
+
+#hud-pos .pos-p {
+  font-size: 22px;
+  color: var(--red-hot);
+  margin-right: 1px;
 }
 
 #hud-lap {
   margin-top: 4px;
   font-family: var(--font-display);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 2px;
   color: var(--dim);
 }
 
+/* solo / pre-grid: no field position to show, so the lap line carries the card
+   instead of leaving a big empty box around tiny text */
+#hud-topleft.solo #hud-pos {
+  display: none;
+}
+
+#hud-topleft.solo #hud-lap {
+  margin-top: 0;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: #fff;
+}
+
 #hud-times {
-  position: absolute;
-  top: 16px;
   right: 18px;
-  background: linear-gradient(160deg, rgba(20, 20, 30, 0.55), rgba(10, 10, 16, 0.65));
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--red);
-  border-radius: 12px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
-  padding: 9px 16px;
+  padding: 10px 16px;
   font-size: 14px;
-  line-height: 1.55;
+  line-height: 1.5;
   font-variant-numeric: tabular-nums;
+}
+
+#hud-times > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 }
 
 #hud-times .tlabel {
@@ -734,9 +779,16 @@ li.p1 {
   letter-spacing: 1.6px;
 }
 
-/* live current-sector readout sits under the lap times, visually separated */
+/* current-sector row gets a hairline divider — it's live data, not a lap time */
+#hud-times .trow-sector {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
 #time-sector {
   color: #7fd0ff;
+  font-weight: 600;
 }
 
 /* section split flash: pops when you cross a sector line, then auto-hides */
@@ -820,8 +872,8 @@ li.p1 {
 /* the gauge draws its own circular plate — no card behind it */
 #speedo {
   position: absolute;
-  right: 18px;
-  bottom: 16px;
+  right: 26px;
+  bottom: 24px;
 }
 
 #hud-center {
@@ -924,16 +976,101 @@ li.p1 {
   animation: blink 0.6s steps(2) infinite;
 }
 
+/* controls hint: a tidy keycap bar that's clear at first glance, then fades a
+   couple of seconds after lights-out so it never clutters the drive */
 #hud-help {
   position: absolute;
-  bottom: 8px;
+  bottom: 12px;
   left: 50%;
   transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: linear-gradient(160deg, rgba(16, 16, 24, 0.66), rgba(8, 8, 13, 0.74));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.4);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+
+#hud-help.faded {
+  opacity: 0;
+  transform: translateX(-50%) translateY(10px);
+}
+
+.help-tip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  color: #d7d7df;
+}
+
+.help-tip strong {
+  color: var(--green);
+  font-weight: 700;
+}
+
+.help-tip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 8px var(--green);
+  animation: tip-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes tip-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.help-keys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px;
+}
+
+.kgrp {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.kgrp b {
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+#hud-help kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
   font-family: var(--font-display);
   font-size: 10px;
-  letter-spacing: 1.2px;
-  color: var(--dim);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+  font-weight: 700;
+  color: var(--text);
+  background: linear-gradient(180deg, rgba(58, 58, 74, 0.9), rgba(28, 28, 38, 0.95));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom-color: rgba(0, 0, 0, 0.6);
+  border-radius: 5px;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
 }
 
 /* ============================================================== TOAST ==== */
@@ -995,8 +1132,13 @@ li.p1 {
   left: max(16px, env(safe-area-inset-left));
 }
 
+/* pedals stack vertically and hug the right edge, beside the centred tach, so
+   they no longer reach in over the car */
 .tc-pedals {
   right: max(16px, env(safe-area-inset-right));
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
 }
 
 .tc-btn {
@@ -1049,19 +1191,78 @@ li.p1 {
   box-shadow: 0 0 26px rgba(225, 6, 0, 0.6);
 }
 
-/* secondary actions: a small row along the top */
+/* secondary actions: a small cog at the top opens the buttons in one line, so
+   they stay out of the way until the driver wants them. Anchored just left of
+   the minimap; the row grows leftward from the cog (right edge pinned). */
 .tc-actions {
   position: absolute;
-  top: max(10px, env(safe-area-inset-top));
-  left: 50%;
-  transform: translateX(-50%);
+  top: calc(env(safe-area-inset-top) + 10px);
+  right: calc(max(10px, env(safe-area-inset-right)) + 100px);
   display: flex;
+  flex-direction: row;
+  align-items: center;
   gap: 8px;
 }
 
+/* the fold-out toggle — the only thing visible when the menu is shut */
+.tc-menu-toggle {
+  order: 2; /* keep it pinned to the right end of the row */
+  flex: none;
+  width: auto; /* beat the global button { width: 100% } */
+  height: 36px;
+  padding: 0 14px; /* override the global button padding */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: linear-gradient(160deg, rgba(30, 30, 42, 0.66), rgba(12, 12, 18, 0.76));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  transition: filter 0.1s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.tc-menu-toggle:active {
+  filter: brightness(1.25);
+}
+
+.tc-actions.open .tc-menu-toggle {
+  border-color: rgba(225, 6, 0, 0.5);
+  color: #ff6b66;
+}
+
+/* the action cluster: one horizontal line that slides out to the left */
+.tc-menu {
+  order: 1;
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  transform-origin: right center;
+  transform: scale(0.9) translateX(12px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s;
+}
+
+.tc-actions.open .tc-menu {
+  transform: none;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
 .tc-mini {
-  height: 38px;
-  padding: 0 12px;
+  height: 36px;
+  width: auto; /* beat the global button { width: 100% } */
+  flex: none;
+  min-width: 76px;
+  padding: 0 11px;
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -1121,6 +1322,11 @@ body.touch-controls #hud-lap {
   letter-spacing: 1.5px;
 }
 
+/* keep the solo lap line compact on phones (the desktop solo size is large) */
+body.touch-controls #hud-topleft.solo #hud-lap {
+  font-size: 13px;
+}
+
 /* lap times move below the position card (top-left column) */
 body.touch-controls #hud-times {
   top: 64px;
@@ -1149,17 +1355,47 @@ body.touch-controls #minimap {
   border-radius: 10px;
 }
 
-/* tach centered along the bottom, between the control clusters */
+/* tach sits at the bottom-right just inside the pedal column, so the centre of
+   the screen (and the car) stays clear */
 body.touch-controls #speedo {
-  left: 50%;
-  right: auto;
-  bottom: 4px;
-  transform: translateX(-50%) scale(0.8);
-  transform-origin: bottom center;
+  left: auto;
+  /* pedal column (94px) + a comfortable gap so the tach isn't crammed on it */
+  right: calc(max(16px, env(safe-area-inset-right)) + 122px);
+  /* match the pedal column's baseline so the tach bottom lines up with GAS */
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: scale(0.82);
+  transform-origin: bottom right;
 }
 
 body.touch-controls #hud-help {
   display: none;
+}
+
+/* the sector split flash is sized for a desktop banner — shrink it on phones
+   so it reads as a quick HUD pop, not a screen-filling overlay */
+body.touch-controls #hud-split {
+  /* drop below the top action-button row (which sits at the safe-area top +
+     ~38px tall) so the split pop never overlaps LINE / MUTE / RESET / EXIT */
+  top: calc(env(safe-area-inset-top) + 74px);
+  gap: 8px;
+  padding: 5px 14px;
+  border-radius: 9px;
+  border-left-width: 2px;
+}
+
+body.touch-controls #hud-split .split-sec {
+  font-size: 11px;
+  letter-spacing: 1.4px;
+}
+
+body.touch-controls #hud-split .split-delta {
+  font-size: 17px;
+}
+
+/* shorter scrims on phones (the landscape viewport is short) */
+body.touch-controls #hud-scrim-top,
+body.touch-controls #hud-scrim-bottom {
+  height: 96px;
 }
 
 /* ===================================================== ROTATE NUDGE ===== */
@@ -1179,8 +1415,13 @@ body.touch-controls #hud-help {
   flex-direction: column;
   align-items: center;
   gap: 16px;
-  padding: 30px;
+  padding: 30px 38px;
   text-align: center;
+  background: linear-gradient(165deg, rgba(29, 29, 40, 0.92), rgba(13, 13, 19, 0.96));
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--red);
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
 }
 
 .rh-icon {
@@ -1307,5 +1548,42 @@ body.touch-controls #hud-help {
   #hud-finish-count {
     font-size: 11px;
     padding: 7px 14px;
+  }
+}
+
+/* large desktop displays: the minimap and tach are sized for ~720p, so scale
+   them up with the viewport so the track shape and gauge stay legible on big
+   screens. Anchored to their own corner so they don't drift off-screen.
+   (Touch layouts keep their own hand-tuned sizing.) */
+@media (min-width: 1500px) {
+  body:not(.touch-controls) #minimap {
+    transform: scale(1.2);
+    transform-origin: bottom left;
+  }
+  body:not(.touch-controls) #speedo {
+    transform: scale(1.2);
+    transform-origin: bottom right;
+  }
+}
+
+@media (min-width: 1920px) {
+  body:not(.touch-controls) #minimap {
+    transform: scale(1.42);
+    transform-origin: bottom left;
+  }
+  body:not(.touch-controls) #speedo {
+    transform: scale(1.42);
+    transform-origin: bottom right;
+  }
+}
+
+@media (min-width: 2560px) {
+  body:not(.touch-controls) #minimap {
+    transform: scale(1.7);
+    transform-origin: bottom left;
+  }
+  body:not(.touch-controls) #speedo {
+    transform: scale(1.7);
+    transform-origin: bottom right;
   }
 }

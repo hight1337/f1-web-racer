@@ -36,8 +36,10 @@ export interface HudState {
 
 export class Hud {
   private root = document.getElementById("hud")!;
-  private elPos = document.getElementById("hud-pos")!;
+  private elTopleft = document.getElementById("hud-topleft")!;
+  private elPosN = document.getElementById("hud-pos-n")!;
   private elLap = document.getElementById("hud-lap")!;
+  private elHelp = document.getElementById("hud-help")!;
   private elSpeed = document.getElementById("speed-val")!;
   private speedo = document.getElementById("speedo") as HTMLCanvasElement;
   private spCtx = this.speedo.getContext("2d")!;
@@ -69,7 +71,13 @@ export class Hud {
 
   setVisible(v: boolean) {
     this.root.classList.toggle("hidden", !v);
-    if (!v) this.clearSplit();
+    if (v) this.elHelp.classList.remove("faded");
+    else this.clearSplit();
+  }
+
+  /** fade the controls hint out (called shortly after lights-out) */
+  fadeHelp() {
+    this.elHelp.classList.add("faded");
   }
 
   /** pre-render the track outline for the minimap */
@@ -125,7 +133,11 @@ export class Hud {
     this.drawSpeedo(s.speedKmh);
     this.elLap.textContent =
       s.lap > 0 ? `LAP ${Math.min(s.lap, s.totalLaps)}/${s.totalLaps}` : "READY";
-    this.elPos.textContent = s.posTotal > 1 ? `P${s.pos}` : "";
+    // solo (or pre-grid) has no field position — let the lap line carry the
+    // card instead of stranding tiny text in a box sized for a big "P1"
+    const solo = s.posTotal <= 1;
+    this.elTopleft.classList.toggle("solo", solo);
+    if (!solo) this.elPosN.textContent = String(s.pos);
     this.elCur.textContent = formatTime(s.curMs);
     this.elLast.textContent = formatTime(s.lastMs);
     this.elBest.textContent = formatTime(s.bestMs);
