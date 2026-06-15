@@ -79,6 +79,11 @@ const GRAVEL_POWER = 0.25; // almost no drive — you bog down
 const GRAVEL_DRAG = 13.0; // heavy scrub: a gravel trap kills momentum
 const WALL_RESTITUTION = 0.05; // barriers absorb the hit — no pinball bounce
 const WALL_GRIND = 6.5; // m/s^2 lost while scraping along the barrier
+// gravity along the road gradient: climbing bleeds speed, descending builds
+// it, and braking downhill needs more room. Real g — the slopes are graded
+// modestly per track (see Track.buildElevation), so this stays a feel layer,
+// never a wall the car can't climb.
+const GRAVITY = 9.81;
 // half-extents of the upscaled car visuals (see carMesh CAR_VISUAL_SCALE);
 // the wall clearance projects these onto the wall normal so neither the
 // nose nor a flank ever clips through the barrier mesh
@@ -114,9 +119,12 @@ const SURFACE: Record<
 };
 
 /**
- * Arcade car simulation on a flat track. Velocity is decomposed into a
- * forward and a lateral component relative to the heading; grip is modelled
- * as exponential damping of the lateral component.
+ * Arcade car simulation. The chassis stays a 2D (x,z) model — velocity is
+ * decomposed into a forward and a lateral component relative to the heading,
+ * grip modelled as exponential damping of the lateral component — but the road
+ * has height: the car reads its ground Y and heading-aligned slope from the
+ * track each step, so gravity acts along gradients and the visual rides/pitches
+ * on the surface.
  */
 export class CarSim {
   x = 0;
@@ -132,6 +140,10 @@ export class CarSim {
   trackIdx = 0;
   lateral = 0;
   progress = 0;
+  /** road height under the car (world Y), for visuals/camera */
+  groundY = 0;
+  /** slope in the car's heading direction (rise/run), for the visual pitch */
+  slopeAlongHeading = 0;
   onRunoff = false;
   onKerb = false;
   /** non-drivable verge (gravel or grass) — true when off the paved surface */
@@ -173,6 +185,11 @@ export class CarSim {
     this.trackIdx = near.idx;
     this.lateral = near.lateral;
     this.progress = near.progress;
+    this.groundY = this.track.groundUnder(near);
+    const sn = this.track.samples[near.idx];
+    this.slopeAlongHeading =
+      this.track.slopeUnder(near) *
+      (Math.sin(heading) * sn.tx + Math.cos(heading) * sn.tz);
   }
 
   get speedKmh(): number {
@@ -257,6 +274,10 @@ export class CarSim {
     if (sp.drag > 0) {
       this.vF -= Math.sign(this.vF) * sp.drag * dt;
     }
+    // gravity along the slope (stale trackIdx, like the surface — 1/60s, so
+    // imperceptible). slopeAlongHeading is +ve when the nose points uphill, so
+    // this bleeds speed climbing and adds it descending.
+    this.vF -= GRAVITY * this.slopeAlongHeading * dt;
     if (Math.abs(this.vF) < 0.05 && input.throttle === 0) this.vF = 0;
 
     // steering: kinematic bicycle, limited by the tires' grip budget
@@ -318,6 +339,14 @@ export class CarSim {
     this.onKerb = this.surface === "kerb";
     this.onRunoff = this.surface === "runoff";
     this.offTrack = this.surface === "gravel" || this.surface === "grass";
+
+    // road height + heading-aligned slope under the car, for the visual ride
+    // height/pitch and the camera (next step's gravity reads slopeAlongHeading).
+    // slope is interpolated so the pitch varies continuously between samples.
+    this.groundY = this.track.groundUnder(near);
+    this.slopeAlongHeading =
+      this.track.slopeUnder(near) *
+      (Math.sin(this.heading) * s.tx + Math.cos(this.heading) * s.tz);
 
     // wall clamp: clearance depends on how the car is angled to the wall —
     // a nose-first hit needs half a car LENGTH of room, a parallel slide

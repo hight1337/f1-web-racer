@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { RUNOFF, Track } from "./track";
+import { APRON_W, RUNOFF, Track } from "./track";
 
 export interface World {
   scene: THREE.Scene;
@@ -23,7 +23,8 @@ export function buildWorld(track: Track): World {
 
   scene.add(buildSky(disposables));
   scene.add(buildClouds(disposables, rand));
-  scene.add(buildGround(disposables));
+  scene.add(buildGround(track, disposables));
+  scene.add(buildApron(track, disposables));
   scene.add(buildTrees(track, disposables, rand));
   scene.add(buildGrandstands(track, disposables, rand));
   scene.add(buildBanners(track, disposables, rand));
@@ -109,7 +110,12 @@ function buildClouds(disposables: { dispose(): void }[], rand: () => number) {
   return group;
 }
 
-function buildGround(disposables: { dispose(): void }[]) {
+/**
+ * The base ground plane. It sits at the track's low point (minY) so it can
+ * never poke up through the road; the per-sample apron (buildApron) ramps the
+ * road-edge terrain down onto it. Mostly seen in the distance, under fog.
+ */
+function buildGround(track: Track, disposables: { dispose(): void }[]) {
   // subtle mottled grass so the infield isn't a flat color
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 256;
@@ -135,7 +141,123 @@ function buildGround(disposables: { dispose(): void }[]) {
   disposables.push(geo, mat, tex);
   const ground = new THREE.Mesh(geo, mat);
   ground.rotation.x = -Math.PI / 2;
+  ground.position.y = track.minY - 1; // base floor beneath the apron
   return ground;
+}
+
+/**
+ * The graded grass apron bridging the road edge to the base ground. Built per
+ * sample exactly like the verge/walls (runs broken at figure-8 crossovers):
+ * the inner edge sits flush with the road height at the wall, the outer edge
+ * drops toward the base floor over APRON_W. Because every vertex is derived
+ * from the real sample height, the terrain meets the road perfectly — no
+ * buried road, no cliff at the road edge — where a sampled heightfield could
+ * not. Each sample's apron width is clipped to half the distance to the
+ * nearest OTHER part of the lap, so a high section's apron can never drape
+ * across a lower section's road (the cause of the buried-road artifact).
+ */
+function buildApron(track: Track, disposables: { dispose(): void }[]) {
+  const s = track.samples;
+  const m = s.length;
+  const floor = track.minY - 1;
+  // indices this close (in lap order) are the same continuous stretch, not a
+  // separate section to clip against
+  const LAP_WIN = 50;
+
+  // per-side apron width, clipped at the Voronoi midline to the nearest other
+  // section, then smoothed along the loop so the outer edge isn't jagged
+  const widths: number[][] = [];
+  for (const side of [1, -1]) {
+    const raw = new Array<number>(m);
+    for (let i = 0; i < m; i++) {
+      const p = s[i];
+      const w = (side === 1 ? p.wn : p.wp) + RUNOFF;
+      const wx = p.x + p.nx * side * w;
+      const wz = p.z + p.nz * side * w;
+      let best = Infinity;
+      for (let j = 0; j < m; j += 3) {
+        const lap = Math.min(Math.abs(i - j), m - Math.abs(i - j));
+        if (lap <= LAP_WIN) continue;
+        const dx = wx - s[j].x;
+        const dz = wz - s[j].z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < best) best = d2;
+      }
+      raw[i] = Math.min(APRON_W, Math.max(2, Math.sqrt(best) * 0.5 - 1));
+    }
+    // moving-average smoothing of the width around the loop
+    const sm = new Array<number>(m);
+    const R = 4;
+    for (let i = 0; i < m; i++) {
+      let sum = 0;
+      for (let k = -R; k <= R; k++) sum += raw[(i + k + m) % m];
+      sm[i] = sum / (R * 2 + 1);
+    }
+    widths.push(sm);
+  }
+
+  const pos: number[] = [];
+  const col: number[] = [];
+  const idx: number[] = [];
+  const c = new THREE.Color();
+
+  for (let si = 0; si < 2; si++) {
+    const side = si === 0 ? 1 : -1;
+    const wArr = widths[si];
+    let runStart = -1;
+    const flush = (end: number) => {
+      if (runStart < 0 || end - runStart < 2) {
+        runStart = -1;
+        return;
+      }
+      const offset = pos.length / 3;
+      for (let i = runStart; i < end; i++) {
+        const wi = i % m;
+        const p = s[wi];
+        const w = (side === 1 ? p.wn : p.wp) + RUNOFF;
+        const apW = wArr[wi];
+        const outer = w + apW;
+        // outer height ramps road→floor at the same rate everywhere, so a
+        // clipped (narrow) apron only descends part-way before the base ground
+        // takes over rather than diving steeply to the floor
+        const outerY = p.y + (floor - p.y) * Math.min(apW / APRON_W, 1);
+        pos.push(
+          p.x + p.nx * side * w, p.y, p.z + p.nz * side * w,
+          p.x + p.nx * side * outer, outerY, p.z + p.nz * side * outer,
+        );
+        // grass tone matching the verge, with the same subtle banded noise
+        const wob = 0.02 * Math.sin(wi * 0.5) + (0.015 * ((wi * 6271) % 11)) / 11;
+        c.setRGB(0.24 + wob * 0.6, 0.46 + wob, 0.2 + wob * 0.6);
+        col.push(c.r, c.g, c.b, c.r, c.g, c.b);
+        if (i > runStart) {
+          const a = offset + (i - runStart - 1) * 2;
+          idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+        }
+      }
+      runStart = -1;
+    };
+    for (let i = 0; i <= m; i++) {
+      // no apron under a bridge deck — it's a structure in the air, and an
+      // apron there would ramp grass down over the road passing underneath
+      if (i < m && !track.overlap[i] && !track.bridge[i]) {
+        if (runStart < 0) runStart = i;
+      } else {
+        flush(i + (i === m && runStart >= 0 ? 1 : 0));
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const mat = new THREE.MeshLambertMaterial({
+    vertexColors: true,
+    side: THREE.DoubleSide,
+  });
+  disposables.push(geo, mat);
+  return new THREE.Mesh(geo, mat);
 }
 
 /** low-poly trees scattered outside the walls, deterministic placement */
@@ -153,7 +275,7 @@ function buildTrees(
   const crown2Mat = new THREE.MeshLambertMaterial({ color: 0x3d7c33 });
   disposables.push(trunkGeo, crownGeo, crown2Geo, trunkMat, crownMat, crown2Mat);
 
-  const spots: { x: number; z: number; s: number }[] = [];
+  const spots: { x: number; y: number; z: number; s: number }[] = [];
   const samples = track.samples;
   for (let i = 0; i < samples.length; i += 14) {
     const p = samples[i];
@@ -166,7 +288,7 @@ function buildTrees(
       // clearance vs EVERY part of the lap — a spot can sit far from this
       // section but right on top of another one (parallel straights)
       if (track.minClearance(x, z) < 5) continue;
-      spots.push({ x, z, s: 0.8 + rand() * 0.8 });
+      spots.push({ x, y: track.groundHeightAt(x, z), z, s: 0.8 + rand() * 0.8 });
     }
   }
 
@@ -176,11 +298,11 @@ function buildTrees(
   const mat4 = new THREE.Matrix4();
   spots.forEach((t, i) => {
     mat4.makeScale(t.s, t.s, t.s);
-    mat4.setPosition(t.x, 1.2 * t.s, t.z);
+    mat4.setPosition(t.x, t.y + 1.2 * t.s, t.z);
     trunks.setMatrixAt(i, mat4);
-    mat4.setPosition(t.x, 4.2 * t.s, t.z);
+    mat4.setPosition(t.x, t.y + 4.2 * t.s, t.z);
     crowns.setMatrixAt(i, mat4);
-    mat4.setPosition(t.x, 7.0 * t.s, t.z);
+    mat4.setPosition(t.x, t.y + 7.0 * t.s, t.z);
     crowns2.setMatrixAt(i, mat4);
   });
   group.add(trunks, crowns, crowns2);
@@ -369,7 +491,9 @@ function buildGrandstands(
       const w = (side === 1 ? p.wn : p.wp) + RUNOFF;
       const d = w + 13;
       const stand = buildStand(accents[accentN++ % accents.length]);
-      stand.position.set(p.x + p.nx * side * d, 0, p.z + p.nz * side * d);
+      const sx = p.x + p.nx * side * d;
+      const sz = p.z + p.nz * side * d;
+      stand.position.set(sx, track.groundHeightAt(sx, sz), sz);
       stand.rotation.y = Math.atan2(p.nx * side, p.nz * side) + Math.PI;
       group.add(stand);
     }
@@ -513,7 +637,7 @@ function buildBanners(
     // sit just in front of the barrier (track side), readable face inward
     const w = (side === 1 ? p.wn : p.wp) + RUNOFF - 0.06;
     const board = new THREE.Mesh(geo, mats[pick++ % mats.length]);
-    board.position.set(p.x + p.nx * side * w, 0.62, p.z + p.nz * side * w);
+    board.position.set(p.x + p.nx * side * w, p.y + 0.62, p.z + p.nz * side * w);
     board.rotation.y = Math.atan2(-side * p.nx, -side * p.nz);
     group.add(board);
   };

@@ -1,5 +1,6 @@
 import type { NetCarState, PlayerInfo } from "@f1web/shared";
 import { buildCarVisual, CarVisual } from "./carMesh";
+import { Track } from "./track";
 import { damp, lerp, wrapAngle } from "./utils";
 
 /** one snapshot, in the SENDER's time domain */
@@ -52,8 +53,13 @@ export class RemoteCar {
   private smoothZ = 0;
   private smoothH = 0;
   private smoothInit = false;
+  /** last matched sample index, seeds the next nearest() search */
+  private groundIdx = 0;
 
-  constructor(readonly info: PlayerInfo) {
+  constructor(
+    readonly info: PlayerInfo,
+    private track: Track,
+  ) {
     this.visual = buildCarVisual(info.color, info.name);
     this.visual.group.visible = false; // until the first snapshot arrives
   }
@@ -162,8 +168,17 @@ export class RemoteCar {
 
     this.x = this.smoothX;
     this.z = this.smoothZ;
-    this.visual.group.position.set(this.smoothX, 0, this.smoothZ);
+    // sit on the road and pitch to the slope in the car's heading, exactly as
+    // the local car does — positions arrive in 2D, height is local-only
+    const g = this.track.groundAt(this.smoothX, this.smoothZ, this.groundIdx);
+    this.groundIdx = g.idx;
+    const sm = this.track.samples[g.idx];
+    const slopeH =
+      g.slope *
+      (Math.sin(this.smoothH) * sm.tx + Math.cos(this.smoothH) * sm.tz);
+    this.visual.group.position.set(this.smoothX, g.y, this.smoothZ);
     this.visual.group.rotation.y = this.smoothH;
+    this.visual.group.rotation.x = -Math.atan(slopeH);
     for (const p of this.visual.frontPivots) p.rotation.y = st * 0.45;
     this.spin += (v / WHEEL_R) * dt;
     for (const w of this.visual.wheels) w.rotation.x = this.spin;

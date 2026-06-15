@@ -25,6 +25,9 @@ export const CAR_VISUAL_SCALE = 1.32;
 export function buildCarVisual(colorHex: string, name?: string): CarVisual {
   const group = new THREE.Group();
   group.scale.setScalar(CAR_VISUAL_SCALE);
+  // yaw (heading) is the outer rotation, pitch (slope) the inner one, so the
+  // car pitches about its own — already-yawed — left/right axis on hills
+  group.rotation.order = "YXZ";
   const disposables: { dispose(): void }[] = [];
   const color = new THREE.Color(colorHex);
 

@@ -154,7 +154,7 @@ export class Game {
     window.addEventListener("pointerdown", this.audioKickstart, { once: true });
     this.onResize();
 
-    this.cam.snapTo(this.sim.x, this.sim.z, this.sim.heading);
+    this.cam.snapTo(this.sim.x, this.sim.z, this.sim.heading, this.sim.groundY);
     this.lastT = performance.now();
     this.raf = requestAnimationFrame(this.tick);
 
@@ -171,7 +171,7 @@ export class Game {
 
   addRemote(info: PlayerInfo) {
     if (this.remotes.has(info.id) || info.id === this.cfg.self.id) return;
-    const rc = new RemoteCar(info);
+    const rc = new RemoteCar(info, this.track);
     this.remotes.set(info.id, rc);
     this.world.scene.add(rc.visual.group);
   }
@@ -441,6 +441,7 @@ export class Game {
       for (const side of [-1, 1]) {
         this.smoke.emit(
           this.sim.x - fx * back + fz * side * half,
+          this.sim.groundY,
           this.sim.z - fz * back - fx * side * half,
           emitStrength,
           STEP,
@@ -460,9 +461,10 @@ export class Game {
   private render(dt: number, t: number) {
     this.updateCountdown(t, dt);
 
-    // local car visuals
-    this.selfVis.group.position.set(this.sim.x, 0, this.sim.z);
+    // local car visuals: ride the road height and pitch to the slope
+    this.selfVis.group.position.set(this.sim.x, this.sim.groundY, this.sim.z);
     this.selfVis.group.rotation.y = this.sim.heading;
+    this.selfVis.group.rotation.x = -Math.atan(this.sim.slopeAlongHeading);
     for (const p of this.selfVis.frontPivots) p.rotation.y = this.sim.steerVis * 0.45;
     this.wheelSpin += (this.sim.vF / WHEEL_R) * dt;
     for (const w of this.selfVis.wheels) w.rotation.x = this.wheelSpin;
@@ -474,7 +476,19 @@ export class Game {
     // remote cars (each manages its own clock offset + jitter buffer)
     for (const rc of this.remotes.values()) rc.update(t, dt);
 
-    this.cam.update(dt, this.sim.x, this.sim.z, this.sim.heading, Math.abs(this.sim.vF));
+    // look at the road a little up ahead so the camera holds the car over
+    // crests and dips instead of pointing at the sky/ground
+    const sm = this.track.samples;
+    const aheadY = sm[(this.sim.trackIdx + 6) % sm.length].y;
+    this.cam.update(
+      dt,
+      this.sim.x,
+      this.sim.z,
+      this.sim.heading,
+      Math.abs(this.sim.vF),
+      this.sim.groundY,
+      aheadY,
+    );
     if (this.revActive && !this.started) {
       // standstill blip: pitch/brightness track the revs as the needle climbs
       // toward the launch band, volume tracks the throttle

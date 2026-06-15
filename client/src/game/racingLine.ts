@@ -42,7 +42,7 @@ const RED = new THREE.Color(0xff3b30);
 export class RacingLine {
   readonly base: THREE.Mesh;
   readonly ahead: THREE.Mesh;
-  private linePts: { x: number; z: number }[] = [];
+  private linePts: { x: number; z: number; y: number }[] = [];
   private vMax: number[] = [];
   private aheadGeo: THREE.BufferGeometry;
   private disposables: { dispose(): void }[] = [];
@@ -159,6 +159,7 @@ export class RacingLine {
       this.linePts.push({
         x: Lx[i] + t * (Rx[i] - Lx[i]),
         z: Lz[i] + t * (Rz[i] - Lz[i]),
+        y: s[i].y, // ribbon rides the road surface (flat across, no banking)
       });
     }
 
@@ -205,8 +206,8 @@ export class RacingLine {
       const p = s[i % m];
       const l = this.linePts[i % m];
       pos.push(
-        l.x + p.nx * BASE_W * 0.5, Y_BASE, l.z + p.nz * BASE_W * 0.5,
-        l.x - p.nx * BASE_W * 0.5, Y_BASE, l.z - p.nz * BASE_W * 0.5,
+        l.x + p.nx * BASE_W * 0.5, l.y + Y_BASE, l.z + p.nz * BASE_W * 0.5,
+        l.x - p.nx * BASE_W * 0.5, l.y + Y_BASE, l.z - p.nz * BASE_W * 0.5,
       );
       if (i > 0) {
         const a = (i - 1) * 2;
@@ -282,8 +283,8 @@ export class RacingLine {
       const p = s[i];
       dist[k] = (p.dist - startDist + len) % len;
       const l = this.linePts[i];
-      pos.setXYZ(k * 2, l.x + p.nx * LINE_W * 0.5, Y_AHEAD, l.z + p.nz * LINE_W * 0.5);
-      pos.setXYZ(k * 2 + 1, l.x - p.nx * LINE_W * 0.5, Y_AHEAD, l.z - p.nz * LINE_W * 0.5);
+      pos.setXYZ(k * 2, l.x + p.nx * LINE_W * 0.5, l.y + Y_AHEAD, l.z + p.nz * LINE_W * 0.5);
+      pos.setXYZ(k * 2 + 1, l.x - p.nx * LINE_W * 0.5, l.y + Y_AHEAD, l.z - p.nz * LINE_W * 0.5);
     }
 
     // mark braking zones: for every corner ahead that is too fast for the

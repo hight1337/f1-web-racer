@@ -1,6 +1,9 @@
 import type { TrackData } from "@f1web/shared";
 import { wrapAngle } from "./utils";
 
+/** drivable asphalt surface height above the centerline datum, meters — the
+ *  cars sit on this, and the road mesh renders at it (see trackMesh) */
+export const ROAD_Y = 0.02;
 /** distance between road edge and the wall, meters */
 export const RUNOFF = 5;
 /** kerb width outside the road edge, still decent grip */
@@ -86,6 +89,10 @@ export interface TrackSample {
   dist: number;
   /** curvature, rad/m, signed */
   curv: number;
+  /** road surface height (world Y), meters — see buildElevation */
+  y: number;
+  /** longitudinal slope dy/ds along +progress (rise over run) */
+  slope: number;
 }
 
 export interface NearestResult {
@@ -94,7 +101,44 @@ export interface NearestResult {
   lateral: number;
   /** distance along the centerline, meters */
   progress: number;
+  /** signed offset along the sample tangent from the sample point, meters */
+  along: number;
 }
+
+/**
+ * Per-track elevation signatures. The source centerlines (TUMFTM) are pure 2D,
+ * so height is synthesised: a smooth, seamless profile is summed from a few
+ * low harmonics of the lap parameter (integer frequencies → it wraps exactly
+ * at the start/finish), then scaled to a peak-to-peak `amp` and clamped to a
+ * `maxGrade` so no slope is undrivable. `seed` fixes the harmonic phases, so a
+ * track's hills are deterministic and tuned to its real character: Monza is
+ * famously flat, Spa plunges and climbs hard, Interlagos and Suzuka undulate.
+ */
+interface ElevationSig {
+  seed: number;
+  /** peak-to-peak height variation over the lap, meters */
+  amp: number;
+  /** cap on |dy/ds| — the steepest gradient allowed, rise over run */
+  maxGrade: number;
+}
+const ELEVATION: Record<string, ElevationSig> = {
+  monza: { seed: 11, amp: 4, maxGrade: 0.025 },
+  spa: { seed: 23, amp: 20, maxGrade: 0.105 },
+  silverstone: { seed: 37, amp: 7, maxGrade: 0.04 },
+  suzuka: { seed: 51, amp: 13, maxGrade: 0.07 },
+  interlagos: { seed: 67, amp: 16, maxGrade: 0.085 },
+};
+const ELEVATION_DEFAULT: ElevationSig = { seed: 7, amp: 10, maxGrade: 0.06 };
+/** how many harmonics shape the profile — low count keeps hills long, rolling */
+const ELEV_HARMONICS = 6;
+/**
+ * Width of the graded grass apron outside the wall, meters. The surrounding
+ * terrain is built per-sample (see scene.buildApron / Track.groundHeightAt):
+ * it starts flush with the road height at the wall and ramps down to a base
+ * floor over this distance, so the road is never buried and its edge never
+ * cliffs — a global heightfield grid can't hug a ribbon this thin.
+ */
+export const APRON_W = 130;
 
 export interface GridSlot {
   x: number;
@@ -125,6 +169,17 @@ export class Track {
    * you feel is exactly the rumble you see.
    */
   readonly kerbZone: boolean[];
+  /**
+   * Samples forming the UPPER deck of a vertically-separated self-crossing (a
+   * bridge/overpass). Unlike `overlap` these KEEP their borders — the road
+   * passing underneath is metres below, so nothing actually conflicts — and
+   * they get deck-thickness + support-pier geometry (see trackMesh.buildBridges).
+   */
+  readonly bridge: boolean[];
+  /** for a bridge sample, the road height of the section passing underneath */
+  readonly bridgeBelowY: number[];
+  /** lowest road point on the lap — the base level the terrain floor sits at */
+  minY = 0;
 
   constructor(data: TrackData) {
     this.data = data;
@@ -187,6 +242,8 @@ export class Track {
         wp: cur.wp,
         dist,
         curv: 0,
+        y: 0,
+        slope: 0,
       });
     }
     this.length =
@@ -200,12 +257,22 @@ export class Track {
       this.samples[i].curv = dh / (SPACING * 4);
     }
 
+    this.buildElevation();
+
     for (let g = 0; g < N_GATES; g++) {
       this.gates.push(Math.floor((g * m) / N_GATES));
     }
 
-    // overlap detection: distant-in-lap sample pairs that nearly coincide
+    // Self-crossing detection: distant-in-lap sample pairs that nearly coincide
+    // in plan view. Now that the track has elevation we split these two ways by
+    // their height gap. Coplanar pairs (a genuine flat merge) still suppress
+    // borders so a wall never cuts across the coincident road. A pair with a
+    // real height gap is an OVERPASS: one road bridges over the other, nothing
+    // collides, so both keep full borders and the upper run becomes a bridge.
     this.overlap = new Array(m).fill(false);
+    this.bridge = new Array(m).fill(false);
+    this.bridgeBelowY = new Array(m).fill(0);
+    const COPLANAR_GAP = 2.5; // metres; below this the two roads truly conflict
     for (let i = 0; i < m; i += 2) {
       const si = this.samples[i];
       for (let j = i + 120; j < m; j += 2) {
@@ -214,9 +281,19 @@ export class Track {
         const dx = si.x - this.samples[j].x;
         const dz = si.z - this.samples[j].z;
         if (dx * dx + dz * dz < 20 * 20) {
-          for (let k = -10; k <= 10; k++) {
-            this.overlap[(i + k + m) % m] = true;
-            this.overlap[(j + k + m) % m] = true;
+          if (Math.abs(si.y - this.samples[j].y) < COPLANAR_GAP) {
+            for (let k = -10; k <= 10; k++) {
+              this.overlap[(i + k + m) % m] = true;
+              this.overlap[(j + k + m) % m] = true;
+            }
+          } else {
+            const up = si.y > this.samples[j].y ? i : j;
+            const belowY = this.samples[si.y > this.samples[j].y ? j : i].y;
+            for (let k = -10; k <= 10; k++) {
+              const u = (up + k + m) % m;
+              this.bridge[u] = true;
+              this.bridgeBelowY[u] = belowY;
+            }
           }
         }
       }
@@ -233,6 +310,145 @@ export class Track {
     for (let i = 0; i < m; i++) {
       if (this.overlap[i]) this.kerbZone[i] = false;
     }
+  }
+
+  /**
+   * Synthesise a smooth, seamless elevation profile and write it into every
+   * sample's `y` and `slope`. Built from a handful of low harmonics of the lap
+   * parameter u = dist/length: integer frequencies are exactly periodic over
+   * the loop, so height and slope match at the start/finish seam with no kink.
+   * The raw profile is zero-meaned (the lap stays centered on y=0), scaled to
+   * the track's peak-to-peak `amp`, then uniformly shrunk if any gradient would
+   * exceed `maxGrade` (uniform scaling preserves the seamless wrap).
+   */
+  private buildElevation(): void {
+    const m = this.samples.length;
+    const sig = ELEVATION[this.data.id] ?? ELEVATION_DEFAULT;
+    const rng = mulberry32(sig.seed);
+
+    // per-harmonic weight (1/k → low frequencies dominate, long rolling hills)
+    // and phase, both fixed by the seed
+    const weight: number[] = [];
+    const phase: number[] = [];
+    for (let k = 1; k <= ELEV_HARMONICS; k++) {
+      weight.push((0.4 + rng() * 0.6) / k);
+      phase.push(rng() * Math.PI * 2);
+    }
+
+    const raw = new Array<number>(m);
+    let mean = 0;
+    for (let i = 0; i < m; i++) {
+      const u = this.samples[i].dist / this.length;
+      let h = 0;
+      for (let k = 1; k <= ELEV_HARMONICS; k++) {
+        h += weight[k - 1] * Math.sin(2 * Math.PI * k * u + phase[k - 1]);
+      }
+      raw[i] = h;
+      mean += h;
+    }
+    mean /= m;
+
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i < m; i++) {
+      raw[i] -= mean;
+      if (raw[i] < lo) lo = raw[i];
+      if (raw[i] > hi) hi = raw[i];
+    }
+
+    let scale = sig.amp / (hi - lo || 1);
+    // clamp the steepest gradient: ds between neighbours is ~2*SPACING
+    let maxGrade = 0;
+    for (let i = 0; i < m; i++) {
+      const g =
+        (Math.abs(raw[(i + 1) % m] - raw[(i - 1 + m) % m]) * scale) /
+        (2 * SPACING);
+      if (g > maxGrade) maxGrade = g;
+    }
+    if (maxGrade > sig.maxGrade) scale *= sig.maxGrade / maxGrade;
+
+    let minY = Infinity;
+    for (let i = 0; i < m; i++) {
+      this.samples[i].y = raw[i] * scale;
+      if (this.samples[i].y < minY) minY = this.samples[i].y;
+    }
+    this.minY = minY;
+    for (let i = 0; i < m; i++) {
+      this.samples[i].slope =
+        (this.samples[(i + 1) % m].y - this.samples[(i - 1 + m) % m].y) /
+        (2 * SPACING);
+    }
+  }
+
+  /**
+   * Road height directly under a nearest-point result, interpolated along the
+   * centerline between the matched sample and its neighbour (no banking, so
+   * lateral offset doesn't change height). Used to sit the cars on the road.
+   */
+  groundUnder(near: NearestResult): number {
+    const m = this.samples.length;
+    const j =
+      near.along >= 0 ? (near.idx + 1) % m : (near.idx - 1 + m) % m;
+    const f = Math.min(Math.abs(near.along) / this.segLen(near.idx, j), 1);
+    const yi = this.samples[near.idx].y;
+    // road surface, so the car sits ON the asphalt (mesh renders at +ROAD_Y too)
+    return yi + (this.samples[j].y - yi) * f + ROAD_Y;
+  }
+
+  /**
+   * Longitudinal slope under a nearest result, interpolated the same way as
+   * groundUnder. The per-sample slope is piecewise constant, which snaps the
+   * car's visual pitch each time it crosses a sample; interpolating makes the
+   * pitch (and gravity) vary continuously instead.
+   */
+  slopeUnder(near: NearestResult): number {
+    const m = this.samples.length;
+    const j =
+      near.along >= 0 ? (near.idx + 1) % m : (near.idx - 1 + m) % m;
+    const f = Math.min(Math.abs(near.along) / this.segLen(near.idx, j), 1);
+    const si = this.samples[near.idx].slope;
+    return si + (this.samples[j].slope - si) * f;
+  }
+
+  /**
+   * Actual arc distance between two adjacent samples, from their cumulative
+   * `dist` (with start/finish-seam wrap). Resampling/chicane-relaxation packs
+   * samples far closer than the nominal SPACING in tight corners, so using
+   * SPACING as the interpolation denominator made groundUnder/slopeUnder
+   * discontinuous at each sample crossing there — the source of the twitch.
+   */
+  private segLen(idx: number, j: number): number {
+    let seg = Math.abs(this.samples[j].dist - this.samples[idx].dist);
+    if (seg > this.length * 0.5) seg = this.length - seg; // wrap at the seam
+    return seg < 1e-3 ? SPACING : seg;
+  }
+
+  /** road height + slope + matched sample index for a world point (remotes) */
+  groundAt(
+    x: number,
+    z: number,
+    hint = 0,
+  ): { y: number; slope: number; idx: number } {
+    const near = this.nearest(x, z, hint);
+    return { y: this.groundUnder(near), slope: this.slopeUnder(near), idx: near.idx };
+  }
+
+  /**
+   * Terrain height anywhere in the world, matching the per-sample grass apron
+   * (scene.buildApron) so trackside scenery sits on it. Inside the wall the
+   * ground is the road's own height; outside, it ramps from the road height
+   * down to the base floor (minY) over APRON_W, then stays flat. Derived from
+   * the single nearest sample, never a blend, so it can never rise above the
+   * local road and bury it.
+   */
+  groundHeightAt(x: number, z: number, hint = 0): number {
+    const near = this.nearest(x, z, hint);
+    const p = this.samples[near.idx];
+    const wallW = (near.lateral >= 0 ? p.wn : p.wp) + RUNOFF;
+    const latAbs = Math.abs(near.lateral);
+    if (latAbs <= wallW) return p.y;
+    const t = Math.min((latAbs - wallW) / APRON_W, 1);
+    return p.y + (this.minY - 1 - p.y) * t;
   }
 
   /**
@@ -308,6 +524,7 @@ export class Track {
       idx: best,
       lateral: dx * s.nx + dz * s.nz,
       progress: (s.dist + along + this.length) % this.length,
+      along,
     };
   }
 
@@ -519,6 +736,17 @@ function deepenChicanes(
     }
     i = j + 1;
   }
+}
+
+/** small deterministic PRNG (mulberry32) — fixes elevation per track seed */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 function catmullRom(

@@ -47,6 +47,7 @@ export class TireSmoke {
    */
   emit(
     x: number,
+    y: number,
     z: number,
     intensity: number,
     dt: number,
@@ -61,7 +62,7 @@ export class TireSmoke {
       p.sprite.visible = true;
       p.sprite.position.set(
         x + (Math.random() - 0.5) * 0.5,
-        0.25,
+        y + 0.25,
         z + (Math.random() - 0.5) * 0.5,
       );
       p.sprite.scale.setScalar(0.6 + Math.random() * 0.5);
