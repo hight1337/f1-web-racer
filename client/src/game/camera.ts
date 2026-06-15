@@ -30,8 +30,8 @@ export class ChaseCamera {
 
   snapTo(x: number, z: number, heading: number, groundY = 0) {
     this.smoothedHeading = heading;
-    this.smoothedY = groundY;
-    this.smoothedLookY = groundY;
+    this.smoothedY = null; // let update() seed these to the right targets
+    this.smoothedLookY = null;
     this.update(0.001, x, z, heading, 0, groundY, groundY);
   }
 
@@ -39,6 +39,8 @@ export class ChaseCamera {
    * `groundY` is the road height under the car, `aheadY` the road height a bit
    * up the road — the camera sits above the former and aims at the latter so it
    * stays glued to the car over crests and dips instead of pointing at the sky.
+   * `ceilingY` is the height of any bridge deck overhead; the camera ducks
+   * below it so it never enters the deck and blocks the view.
    */
   update(
     dt: number,
@@ -48,32 +50,36 @@ export class ChaseCamera {
     speed: number,
     groundY = 0,
     aheadY = 0,
+    ceilingY = Infinity,
   ) {
     if (this.smoothedHeading === null) this.smoothedHeading = heading;
-    if (this.smoothedY === null) this.smoothedY = groundY;
-    if (this.smoothedLookY === null) this.smoothedLookY = aheadY;
     this.smoothedHeading +=
       wrapAngle(heading - this.smoothedHeading) * damp(7, dt);
-    // ride + look heights track the terrain a touch slower than the car, so a
-    // crest reads as the car cresting rather than the world lurching. The look
-    // target especially must be low-passed: the ahead sample steps each time
-    // the car crosses a sample, which would otherwise jitter the pitch uphill.
-    this.smoothedY += (groundY - this.smoothedY) * damp(9, dt);
-    this.smoothedLookY += (aheadY - this.smoothedLookY) * damp(9, dt);
 
-    const fx = Math.sin(this.smoothedHeading);
-    const fz = Math.cos(this.smoothedHeading);
     // fixed follow distance; at pace the camera rises a little and looks
     // further up the road, keeping the car low in the frame and close
     const dist = 6.9;
     const height = 3.2 + speed * 0.01;
     const ahead = 7 + speed * 0.04;
 
-    this.camera.position.set(
-      x - fx * dist,
-      this.smoothedY + height,
-      z - fz * dist,
-    );
-    this.camera.lookAt(x + fx * ahead, this.smoothedLookY + 0.8, z + fz * ahead);
+    // desired camera + look heights, each clamped to stay under a bridge soffit
+    // so the camera ducks through an underpass instead of clipping into it
+    let targetY = groundY + height;
+    let lookY = aheadY + 0.8;
+    if (Number.isFinite(ceilingY)) {
+      targetY = Math.min(targetY, ceilingY - 0.4);
+      lookY = Math.min(lookY, ceilingY - 0.4);
+    }
+    // low-pass both: terrain bumps don't shake the camera, and the duck under a
+    // bridge (and the rise back out) reads as a smooth move rather than a snap
+    if (this.smoothedY === null) this.smoothedY = targetY;
+    if (this.smoothedLookY === null) this.smoothedLookY = lookY;
+    this.smoothedY += (targetY - this.smoothedY) * damp(9, dt);
+    this.smoothedLookY += (lookY - this.smoothedLookY) * damp(9, dt);
+
+    const fx = Math.sin(this.smoothedHeading);
+    const fz = Math.cos(this.smoothedHeading);
+    this.camera.position.set(x - fx * dist, this.smoothedY, z - fz * dist);
+    this.camera.lookAt(x + fx * ahead, this.smoothedLookY, z + fz * ahead);
   }
 }

@@ -4,6 +4,8 @@ import { wrapAngle } from "./utils";
 /** drivable asphalt surface height above the centerline datum, meters — the
  *  cars sit on this, and the road mesh renders at it (see trackMesh) */
 export const ROAD_Y = 0.02;
+/** bridge deck thickness, meters — shared by the mesh and the camera ceiling */
+export const BRIDGE_DECK = 0.9;
 /** distance between road edge and the wall, meters */
 export const RUNOFF = 5;
 /** kerb width outside the road edge, still decent grip */
@@ -421,6 +423,30 @@ export class Track {
     let seg = Math.abs(this.samples[j].dist - this.samples[idx].dist);
     if (seg > this.length * 0.5) seg = this.length - seg; // wrap at the seam
     return seg < 1e-3 ? SPACING : seg;
+  }
+
+  /**
+   * Height of a bridge deck soffit directly above (x,z), or Infinity if none —
+   * for the chase camera to duck under an overpass instead of clipping into the
+   * deck. `belowY` is the viewer's height: only decks ABOVE it count, so a car
+   * driving ON the deck doesn't trigger a duck under its own road.
+   */
+  ceilingAt(x: number, z: number, belowY: number): number {
+    const s = this.samples;
+    let ceil = Infinity;
+    for (let i = 0; i < s.length; i++) {
+      if (!this.bridge[i]) continue;
+      const p = s[i];
+      const dx = x - p.x;
+      const dz = z - p.z;
+      const lateral = dx * p.nx + dz * p.nz;
+      const along = dx * p.tx + dz * p.tz;
+      const halfW = (lateral >= 0 ? p.wn : p.wp) + RUNOFF;
+      if (Math.abs(lateral) > halfW || Math.abs(along) > SPACING) continue;
+      const soffit = p.y + ROAD_Y - BRIDGE_DECK;
+      if (soffit > belowY + 0.5 && soffit < ceil) ceil = soffit;
+    }
+    return ceil;
   }
 
   /** road height + slope + matched sample index for a world point (remotes) */

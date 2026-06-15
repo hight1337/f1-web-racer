@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { DOWNFORCE, DOWNFORCE_MAX, GRIP_BASE } from "./physics";
-import { ASPHALT_RUNOFF, KERB_W, ROAD_Y, RUNOFF, Track } from "./track";
+import { ASPHALT_RUNOFF, BRIDGE_DECK, KERB_W, ROAD_Y, RUNOFF, Track } from "./track";
 
 export interface TrackVisual {
   group: THREE.Group;
@@ -312,7 +312,7 @@ function buildBridges(track: Track, disposables: { dispose(): void }[]) {
   const s = track.samples;
   const m = s.length;
   const group = new THREE.Group();
-  const DECK = 0.9; // deck thickness, meters
+  const DECK = BRIDGE_DECK; // deck thickness, meters
 
   const concrete = new THREE.MeshLambertMaterial({
     color: 0x8b8f98,

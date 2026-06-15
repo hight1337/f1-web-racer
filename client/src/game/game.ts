@@ -480,6 +480,18 @@ export class Game {
     // crests and dips instead of pointing at the sky/ground
     const sm = this.track.samples;
     const aheadY = sm[(this.sim.trackIdx + 6) % sm.length].y;
+    // lowest bridge deck over the car OR over where the camera sits behind it,
+    // so the chase cam ducks through an underpass instead of entering the deck
+    const fxh = Math.sin(this.sim.heading);
+    const fzh = Math.cos(this.sim.heading);
+    const ceiling = Math.min(
+      this.track.ceilingAt(this.sim.x, this.sim.z, this.sim.groundY),
+      this.track.ceilingAt(
+        this.sim.x - fxh * 6.9,
+        this.sim.z - fzh * 6.9,
+        this.sim.groundY,
+      ),
+    );
     this.cam.update(
       dt,
       this.sim.x,
@@ -488,6 +500,7 @@ export class Game {
       Math.abs(this.sim.vF),
       this.sim.groundY,
       aheadY,
+      ceiling,
     );
     if (this.revActive && !this.started) {
       // standstill blip: pitch/brightness track the revs as the needle climbs
