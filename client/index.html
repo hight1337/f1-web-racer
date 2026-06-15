@@ -2,7 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>F1 Web Racer</title>
     <link
       rel="icon"
@@ -37,6 +43,48 @@
       <div id="hud-wrongway" class="hidden">WRONG WAY</div>
       <div id="hud-finish-count" class="hidden"></div>
       <div id="hud-help">WASD / arrows — drive&nbsp;&nbsp;on the lights: feather W to the green for a launch&nbsp;&nbsp;R — reset&nbsp;&nbsp;L — racing line&nbsp;&nbsp;M — mute&nbsp;&nbsp;Esc — leave</div>
+    </div>
+
+    <!-- on-screen touch controls (phones / tablets) -->
+    <div id="touch-controls" class="hidden">
+      <div class="tc-actions">
+        <button class="tc-mini" data-act="line" type="button" aria-label="Toggle racing line">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18C9 18 8 6 13 6s3 12 7 12" /></svg>
+          <span>LINE</span>
+        </button>
+        <button class="tc-mini" data-act="mute" type="button" aria-label="Mute engine">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h3l4 4V5L7 9H4z" /><path d="M16 10l4 4M20 10l-4 4" /></svg>
+          <span>MUTE</span>
+        </button>
+        <button class="tc-mini" data-act="reset" type="button" aria-label="Reset car">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2-4.9" /><path d="M17 3v4h-4" /></svg>
+          <span>RESET</span>
+        </button>
+        <button class="tc-mini tc-exit" data-act="leave" type="button" aria-label="Leave race">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8" /><path d="M13 12h8M18 9l3 3-3 3" /></svg>
+          <span>EXIT</span>
+        </button>
+      </div>
+      <div class="tc-steer">
+        <button class="tc-btn tc-left" data-ctrl="left" type="button" aria-label="Steer left">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8z" /></svg>
+        </button>
+        <button class="tc-btn tc-right" data-ctrl="right" type="button" aria-label="Steer right">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4l8 8-8 8z" /></svg>
+        </button>
+      </div>
+      <div class="tc-pedals">
+        <button class="tc-btn tc-brake" data-ctrl="brake" type="button" aria-label="Brake">BRAKE</button>
+        <button class="tc-btn tc-gas" data-ctrl="gas" type="button" aria-label="Throttle">GAS</button>
+      </div>
+    </div>
+
+    <!-- rotate-to-landscape nudge (small portrait screens, in race only) -->
+    <div id="rotate-hint">
+      <div class="rh-card">
+        <div class="rh-icon">⟳</div>
+        <div class="rh-text">Rotate your device<span>landscape is best for racing</span></div>
+      </div>
     </div>
 
     <!-- menu / lobby / results overlays -->

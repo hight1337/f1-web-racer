@@ -1,10 +1,12 @@
+import type { TouchState } from "../ui/touch";
 import type { CarInput } from "./physics";
 
 const STICK_DEADZONE = 0.12;
 
 /**
  * Driving input: keyboard with smoothed steering, merged with the first
- * connected gamepad (left stick = steer, RT/LT = throttle/brake, Y/△ = reset).
+ * connected gamepad (left stick = steer, RT/LT = throttle/brake, Y/△ = reset)
+ * and, on touch devices, the on-screen {@link TouchControls}.
  */
 export class Input {
   private keys = new Set<string>();
@@ -13,6 +15,8 @@ export class Input {
   private padResetHeld = false;
   /** observed resting value per trigger — drifting triggers self-calibrate */
   private triggerRest: [number, number] = [1, 1];
+  /** on-screen touch controls, if any (null on desktop) */
+  private touch: TouchState | null = null;
   enabled = true;
 
   private onDown = (e: KeyboardEvent) => {
@@ -48,10 +52,16 @@ export class Input {
     this.handlers.set(code, fn);
   }
 
+  /** attach on-screen touch controls as an extra input source */
+  setTouch(state: TouchState | null) {
+    this.touch = state;
+  }
+
   read(dt: number): CarInput {
     const down = (c: string) => this.keys.has(c);
-    const left = down("KeyA") || down("ArrowLeft");
-    const right = down("KeyD") || down("ArrowRight");
+    const t = this.touch;
+    const left = down("KeyA") || down("ArrowLeft") || !!t?.left;
+    const right = down("KeyD") || down("ArrowRight") || !!t?.right;
     const target = this.enabled ? (left ? 1 : 0) - (right ? 1 : 0) : 0;
 
     // ramp toward the target, snap back to center faster
@@ -63,6 +73,10 @@ export class Input {
     let throttle = this.enabled && (down("KeyW") || down("ArrowUp")) ? 1 : 0;
     let brake = this.enabled && (down("KeyS") || down("ArrowDown")) ? 1 : 0;
     let steer = this.steer;
+    if (this.enabled && t) {
+      throttle = Math.max(throttle, t.throttle);
+      brake = Math.max(brake, t.brake);
+    }
 
     const pad = this.gamepad();
     if (pad) {
@@ -101,6 +115,7 @@ export class Input {
    */
   rawThrottle(): number {
     let t = this.keys.has("KeyW") || this.keys.has("ArrowUp") ? 1 : 0;
+    if (this.touch?.throttle) t = Math.max(t, this.touch.throttle);
     const pad = this.gamepad();
     const b = pad?.buttons[7];
     if (b) {

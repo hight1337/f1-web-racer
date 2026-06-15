@@ -32,7 +32,7 @@ The game is deployed and playable now at
 - ⚙️ **Simcade physics** — aero downforce, grip-budget cornering, friction-aware braking, momentum-exchange car contact
 - 🟢 **Racing-line assist** that colors your braking zones live (green / yellow / red), plus real 150-100-50 brake markers
 - 📊 **Broadcast-style HUD** — tachometer with gears, minimap, lap timing, live positions
-- 🎮 **Keyboard & gamepad** support with analog steering and triggers
+- 🎮 **Keyboard, gamepad & touch** support — analog steering and triggers on a pad, on-screen pedals and steering on phones and tablets
 - 💨 The details: F1 start-light sequence, tire smoke, painted starting grid, finish countdown, DNF rules
 
 ## 🚀 Quick start
@@ -63,6 +63,7 @@ docker run -p 8090:8090 f1web
 | `M` | Mute engine |
 | `Esc` | Leave race |
 | 🎮 Left stick / RT / LT / △ | Steer / throttle / brake / reset |
+| 📱 On-screen steer / GAS / BRAKE | Touch driving (phones & tablets, landscape) |
 
 ## 🧱 Under the hood
 

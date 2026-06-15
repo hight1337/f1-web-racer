@@ -10,6 +10,7 @@ import { Game } from "./game/game";
 import { NetClient } from "./net/client";
 import { Hud } from "./ui/hud";
 import { Screens } from "./ui/screens";
+import { IS_TOUCH, TouchControls } from "./ui/touch";
 
 const canvas = document.getElementById("game-canvas") as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -20,6 +21,9 @@ renderer.toneMappingExposure = 1.15;
 
 const hud = new Hud();
 const screens = new Screens();
+const touch = new TouchControls();
+// drives the touch-tuned HUD layout + rotate-to-landscape nudge
+if (IS_TOUCH) document.body.classList.add("touch-controls");
 // devtools: renderer.info exposes GPU resource counts for leak checks
 (window as unknown as Record<string, unknown>).__renderer = renderer;
 
@@ -80,6 +84,7 @@ function startPractice(trackId: string, laps: number) {
   game = new Game({
     renderer,
     hud,
+    touch,
     trackId,
     laps,
     self,
@@ -153,6 +158,7 @@ function wireNet(n: NetClient) {
     game = new Game({
       renderer,
       hud,
+      touch,
       trackId: m.room.trackId,
       laps: m.room.laps,
       self,

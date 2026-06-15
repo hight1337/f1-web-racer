@@ -10,6 +10,7 @@ import {
 } from "@f1web/shared";
 import { EngineAudio } from "../audio/engine";
 import { Hud, HudCar } from "../ui/hud";
+import { TouchControls } from "../ui/touch";
 import { buildCarVisual, CarVisual, CAR_VISUAL_SCALE } from "./carMesh";
 import { TireSmoke } from "./effects";
 import { ChaseCamera } from "./camera";
@@ -46,6 +47,8 @@ const CONTACT_HALF_WID = 1.9;
 export interface GameConfig {
   renderer: THREE.WebGLRenderer;
   hud: Hud;
+  /** on-screen controls for touch devices (shared across sessions) */
+  touch?: TouchControls;
   trackId: string;
   laps: number;
   self: PlayerInfo;
@@ -126,19 +129,29 @@ export class Game {
     this.input.on("Escape", () => cfg.onExit());
     this.input.on("KeyR", () => this.resetCar());
     this.input.on("KeyM", () => this.audio.toggleMute());
-    this.input.on("KeyL", () => {
-      const v = !this.line.base.visible;
-      this.line.setVisible(v);
-      localStorage.setItem("f1web.line", v ? "1" : "0");
-    });
+    this.input.on("KeyL", () => this.toggleLine());
+
+    // touch devices: the same controls, driven by on-screen buttons
+    if (cfg.touch) {
+      this.input.setTouch(cfg.touch.state);
+      cfg.touch.setActions({
+        reset: () => this.resetCar(),
+        line: () => this.toggleLine(),
+        mute: () => this.audio.toggleMute(),
+        leave: () => cfg.onExit(),
+      });
+      cfg.touch.setVisible(true);
+      document.body.classList.add("racing");
+    }
 
     cfg.hud.setTrack(this.track);
     cfg.hud.setVisible(true);
     cfg.hud.centerText("");
 
     window.addEventListener("resize", this.onResize);
-    // AudioContext needs a user gesture; the first keypress provides one
+    // AudioContext needs a user gesture; the first key or touch provides one
     window.addEventListener("keydown", this.audioKickstart, { once: true });
+    window.addEventListener("pointerdown", this.audioKickstart, { once: true });
     this.onResize();
 
     this.cam.snapTo(this.sim.x, this.sim.z, this.sim.heading);
@@ -288,6 +301,12 @@ export class Game {
     const pose = this.track.resetPose(this.sim.x, this.sim.z, this.sim.trackIdx);
     this.sim.setPose(pose.x, pose.z, pose.heading);
     this.tracker.reanchor(pose.idx);
+  }
+
+  private toggleLine() {
+    const v = !this.line.base.visible;
+    this.line.setVisible(v);
+    localStorage.setItem("f1web.line", v ? "1" : "0");
   }
 
   // ---- main loop -----------------------------------------------------------
@@ -509,9 +528,16 @@ export class Game {
     cancelAnimationFrame(this.raf);
     this.timers.forEach(clearTimeout);
     this.input.detach();
+    this.input.setTouch(null);
+    if (this.cfg.touch) {
+      this.cfg.touch.setVisible(false);
+      this.cfg.touch.setActions({});
+    }
+    document.body.classList.remove("racing");
     this.audio.dispose();
     window.removeEventListener("resize", this.onResize);
     window.removeEventListener("keydown", this.audioKickstart);
+    window.removeEventListener("pointerdown", this.audioKickstart);
     for (const rc of this.remotes.values()) rc.dispose();
     this.remotes.clear();
     this.smoke.dispose();

@@ -31,6 +31,9 @@ body {
   color: var(--text);
   font-family: var(--font-body);
   user-select: none;
+  -webkit-user-select: none;
+  /* stop pull-to-refresh / rubber-banding on mobile */
+  overscroll-behavior: none;
 }
 
 #game-canvas {
@@ -39,6 +42,8 @@ body {
   width: 100%;
   height: 100%;
   display: block;
+  /* the canvas owns all gestures — no scroll, pan or double-tap zoom */
+  touch-action: none;
 }
 
 .hidden {
@@ -217,7 +222,8 @@ select {
   border-left: 3px solid rgba(255, 255, 255, 0.16);
   border-radius: 2px;
   padding: 11px 13px;
-  font-size: 15px;
+  /* 16px keeps iOS Safari from auto-zooming when a field is focused */
+  font-size: 16px;
   font-family: var(--font-body);
   font-weight: 600;
   outline: none;
@@ -876,4 +882,358 @@ li.p1 {
   box-shadow: 0 8px 30px rgba(225, 6, 0, 0.35);
   z-index: 50;
   animation: rowIn 0.3s both;
+}
+
+/* ==================================================== TOUCH CONTROLS ==== */
+
+#touch-controls {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none; /* only the buttons are interactive */
+}
+
+#touch-controls button {
+  /* reset the global racing-button styling — these are their own thing */
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  margin: 0;
+  clip-path: none;
+  color: #fff;
+}
+
+#touch-controls button::after {
+  display: none; /* kill the diagonal shine sweep */
+}
+
+/* held controls: steering pair + pedals */
+.tc-steer,
+.tc-pedals {
+  position: absolute;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 14px;
+  align-items: flex-end;
+}
+
+.tc-steer {
+  left: max(16px, env(safe-area-inset-left));
+}
+
+.tc-pedals {
+  right: max(16px, env(safe-area-inset-right));
+}
+
+.tc-btn {
+  width: 76px;
+  height: 76px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  background: linear-gradient(160deg, rgba(42, 42, 58, 0.62), rgba(12, 12, 18, 0.72));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45);
+  transition: transform 0.08s ease, filter 0.08s ease, box-shadow 0.12s ease;
+}
+
+.tc-btn svg {
+  width: 36px;
+  height: 36px;
+  fill: currentColor;
+}
+
+.tc-btn.active {
+  transform: scale(0.93);
+  filter: brightness(1.3);
+}
+
+.tc-gas {
+  width: 94px;
+  height: 94px;
+  border-color: rgba(43, 209, 106, 0.55);
+  background: linear-gradient(160deg, rgba(33, 209, 106, 0.85), rgba(18, 130, 64, 0.9));
+}
+
+.tc-brake {
+  border-color: rgba(225, 6, 0, 0.55);
+  background: linear-gradient(160deg, rgba(228, 40, 30, 0.85), rgba(150, 12, 6, 0.9));
+}
+
+.tc-gas.active {
+  box-shadow: 0 0 26px rgba(33, 209, 106, 0.6);
+}
+
+.tc-brake.active {
+  box-shadow: 0 0 26px rgba(225, 6, 0, 0.6);
+}
+
+/* secondary actions: a small row along the top */
+.tc-actions {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+}
+
+.tc-mini {
+  height: 38px;
+  padding: 0 12px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  line-height: 1;
+  background: linear-gradient(160deg, rgba(30, 30, 42, 0.62), rgba(12, 12, 18, 0.72));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  transition: transform 0.08s ease, filter 0.08s ease;
+}
+
+.tc-mini svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tc-mini:active {
+  transform: scale(0.94);
+  filter: brightness(1.25);
+}
+
+.tc-mini.tc-exit {
+  color: #ff6b66;
+  border-color: rgba(225, 6, 0, 0.45);
+}
+
+/* ---- touch-tuned HUD: clear the bottom corners for the controls -------- */
+
+body.touch-controls #hud-topleft {
+  top: 10px;
+  left: 10px;
+  padding: 5px 12px 4px;
+  border-radius: 9px;
+}
+
+body.touch-controls #hud-pos {
+  font-size: 24px;
+}
+
+body.touch-controls #hud-lap {
+  font-size: 9.5px;
+  margin-top: 2px;
+  letter-spacing: 1.5px;
+}
+
+/* lap times move below the position card (top-left column) */
+body.touch-controls #hud-times {
+  top: 64px;
+  left: 10px;
+  right: auto;
+  padding: 6px 11px;
+  font-size: 11px;
+  line-height: 1.45;
+  border-radius: 9px;
+}
+
+body.touch-controls #hud-times .tlabel {
+  width: 38px;
+  font-size: 8.5px;
+  letter-spacing: 1.2px;
+}
+
+/* minimap to the top-right corner, scaled down */
+body.touch-controls #minimap {
+  left: auto;
+  bottom: auto;
+  right: 10px;
+  top: 10px;
+  width: 92px;
+  height: 92px;
+  border-radius: 10px;
+}
+
+/* tach centered along the bottom, between the control clusters */
+body.touch-controls #speedo {
+  left: 50%;
+  right: auto;
+  bottom: 4px;
+  transform: translateX(-50%) scale(0.8);
+  transform-origin: bottom center;
+}
+
+body.touch-controls #hud-help {
+  display: none;
+}
+
+/* ===================================================== ROTATE NUDGE ===== */
+
+#rotate-hint {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(160deg, #101018 0%, var(--carbon) 70%);
+}
+
+.rh-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 30px;
+  text-align: center;
+}
+
+.rh-icon {
+  font-size: 64px;
+  line-height: 1;
+  color: var(--red-hot);
+  animation: rotate-nudge 2.4s ease-in-out infinite;
+}
+
+.rh-text {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: #fff;
+}
+
+.rh-text span {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1.5px;
+  color: var(--dim);
+  text-transform: uppercase;
+}
+
+@keyframes rotate-nudge {
+  0%, 100% { transform: rotate(-12deg); }
+  50% { transform: rotate(78deg); }
+}
+
+/* nag only small portrait screens (phones) mid-race; tablets play either way */
+@media (orientation: portrait) and (max-width: 600px) {
+  body.touch-controls.racing #rotate-hint {
+    display: flex;
+  }
+}
+
+/* ====================================================== RESPONSIVE ====== */
+
+/* narrow screens: shrink the menu/lobby/results panels */
+@media (max-width: 560px) {
+  .panel {
+    padding: 26px 22px 22px;
+    clip-path: none;
+  }
+  .panel h1 {
+    font-size: 32px;
+  }
+  .panel .sub {
+    font-size: 10px;
+    letter-spacing: 1.2px;
+    margin-bottom: 18px;
+  }
+  .room-code {
+    font-size: 34px;
+    letter-spacing: 9px;
+    text-indent: 9px;
+  }
+  .join-row {
+    flex-direction: column;
+  }
+  .join-row input {
+    font-size: 22px;
+    letter-spacing: 9px;
+    text-indent: 9px;
+  }
+  .join-row button {
+    flex: 1;
+  }
+  .results-list li {
+    grid-template-columns: 42px 14px 1fr auto;
+    gap: 9px;
+    padding: 10px 13px 10px 0;
+  }
+  .result-driver {
+    font-size: 14px;
+  }
+}
+
+/* short landscape (phones held sideways): tighten panel vertical rhythm */
+@media (max-height: 480px) and (orientation: landscape) {
+  .panel {
+    padding: 18px 28px 16px;
+  }
+  .brand {
+    margin-bottom: 2px;
+  }
+  .panel h1 {
+    font-size: 28px;
+  }
+  .panel .sub {
+    margin: 6px 0 14px;
+  }
+  .player-list {
+    margin-bottom: 12px;
+  }
+}
+
+/* scale the big centered race text (lights/GO/prep) down on small screens */
+@media (max-width: 740px) {
+  #hud-center {
+    font-size: 64px;
+  }
+  #hud-center.prep {
+    padding: 12px 32px 14px;
+  }
+  #hud-center.prep .prep-label {
+    font-size: 21px;
+    letter-spacing: 4px;
+  }
+  #hud-center.prep .prep-secs {
+    font-size: 58px;
+  }
+  #hud-center.prep .prep-hint {
+    font-size: 11px;
+    letter-spacing: 2px;
+  }
+  #hud-wrongway {
+    font-size: 22px;
+  }
+  #hud-finish-count {
+    font-size: 11px;
+    padding: 7px 14px;
+  }
 }
