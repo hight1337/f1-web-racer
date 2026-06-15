@@ -253,45 +253,12 @@ export function buildGrandstands(
     }
   };
 
-  // is a whole row clear of the rest of the lap AND on a straight enough run?
-  const rowOk = (centerIdx: number, side: number, count: number) => {
-    for (let k = 0; k < count; k++) {
-      const i = wrap(centerIdx + Math.round((k - (count - 1) / 2) * idxStep));
-      const p = s[i];
-      if (Math.abs(p.curv) > 0.012) return false;
-      const w = (side === 1 ? p.wn : p.wp) + RUNOFF;
-      const d = w + 13;
-      if (track.minClearance(p.x + p.nx * side * d, p.z + p.nz * side * d) < 8)
-        return false;
-    }
-    return true;
-  };
-
-  // search outward from `around` for a straight where a row fits
-  const findStraight = (around: number, side: number, count: number) => {
-    const span = Math.floor(m * 0.18);
-    for (let off = 0; off <= span; off++) {
-      for (const dir of [1, -1]) {
-        const c = wrap(around + dir * off);
-        if (rowOk(c, side, count)) return c;
-      }
-    }
-    return -1;
-  };
-
-  // Hero grandstands flanking the start/finish line (sample 0): 3 per side.
-  // The start straight is always clear, so place these unconditionally.
+  // Hero grandstands flanking the start/finish line (sample 0) only: 3 per
+  // side. The start straight is always clear, so place these unconditionally.
+  // Stands elsewhere on the lap were removed — they landed on tight infield
+  // corners and read as misplaced, so the crowd lives at start/finish alone.
   placeRow(0, 1, 3);
   placeRow(0, -1, 3);
-
-  // Smaller stands (2 per side) at clear straights elsewhere so the rest of
-  // the lap isn't bare — only where a full row actually fits.
-  for (const frac of [0.34, 0.62]) {
-    for (const side of [1, -1]) {
-      const c = findStraight(Math.round(m * frac), side, 2);
-      if (c >= 0) placeRow(c, side, 2);
-    }
-  }
   return group;
 }
 

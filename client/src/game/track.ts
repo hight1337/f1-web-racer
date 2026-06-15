@@ -193,6 +193,18 @@ export class Track {
   readonly bridgeIdx: number[] = [];
   /** lowest road point on the lap — the base level the terrain floor sits at */
   minY = 0;
+  /** the flat base ground level the open terrain settles to (minY - 1) */
+  floorY = 0;
+  /**
+   * Per-sample grass-apron width and graded outer-edge height, one entry per
+   * side: index 0 = +normal side, 1 = -normal side. This is the SINGLE source
+   * of truth for the terrain skirt around the road — the apron mesh
+   * (scene.buildApron) renders from it and groundHeightAt() reads from it, so
+   * the visible ground and the surface scenery is placed on are guaranteed to
+   * be the same. See buildTerrain() for how the width/height are derived.
+   */
+  readonly apronW: [number[], number[]] = [[], []];
+  readonly apronTargetY: [number[], number[]] = [[], []];
 
   constructor(data: TrackData) {
     this.data = data;
@@ -271,6 +283,8 @@ export class Track {
     }
 
     this.buildElevation();
+    this.floorY = this.minY - 1;
+    this.buildTerrain();
 
     for (let g = 0; g < N_GATES; g++) {
       this.gates.push(Math.floor((g * m) / N_GATES));
@@ -399,6 +413,93 @@ export class Track {
   }
 
   /**
+   * Derive the per-sample grass-apron width and graded outer-edge height for
+   * both sides (apronW / apronTargetY) — the surrounding terrain that bridges
+   * the road edge down to the open ground.
+   *
+   * Each side reaches HALF the distance to the nearest other part of the lap
+   * (the Voronoi midline), so a section's apron meets the facing apron of a
+   * close neighbour exactly there instead of leaving a gap. The outer edge
+   * grades from the road height toward a target that is the LOWER of this road
+   * and that nearest neighbour: never above either road, so terrain can't bulge
+   * over a road or its wall; and because min(a,b) is symmetric, the neighbour's
+   * facing apron grades to the IDENTICAL height, so the two meet flush with no
+   * seam or hole. Where nothing is near (the open infield/outfield) the apron
+   * is full width and settles all the way to the flat base floor.
+   */
+  private buildTerrain(): void {
+    const s = this.samples;
+    const m = s.length;
+    const floor = this.floorY;
+    // indices this close in lap order are the same continuous stretch of road,
+    // not a separate section to clip the apron against
+    const LAP_WIN = 50;
+    for (let si = 0; si < 2; si++) {
+      const side = si === 0 ? 1 : -1;
+      const rawW = new Array<number>(m);
+      const rawLow = new Array<number>(m);
+      for (let i = 0; i < m; i++) {
+        const p = s[i];
+        const w = (side === 1 ? p.wn : p.wp) + RUNOFF;
+        const wx = p.x + p.nx * side * w;
+        const wz = p.z + p.nz * side * w;
+        let best = Infinity;
+        let bestY = floor;
+        let bestWall = 0;
+        for (let j = 0; j < m; j += 3) {
+          const lap = Math.min(Math.abs(i - j), m - Math.abs(i - j));
+          if (lap <= LAP_WIN) continue;
+          const nb = s[j];
+          const dx = wx - nb.x;
+          const dz = wz - nb.z;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < best) {
+            best = d2;
+            bestY = nb.y;
+            // the neighbour's facing wall half-width (the side pointing back
+            // toward this apron) — needed so we measure the gap to its ROAD
+            // EDGE, not its centerline
+            const lateral = dx * nb.nx + dz * nb.nz;
+            bestWall = (lateral >= 0 ? nb.wn : nb.wp) + RUNOFF;
+          }
+        }
+        // stop at the midpoint of the WALL-TO-WALL gap to the neighbour: far
+        // enough to meet that neighbour's facing apron (no hole), but never
+        // reaching over its road — a high section's apron extending onto a
+        // lower road is what buried the lower corner's inner edge under grass
+        const gap = Math.sqrt(best) - bestWall;
+        rawW[i] = Math.min(APRON_W, Math.max(2, gap * 0.5));
+        rawLow[i] = Math.min(p.y, bestY);
+      }
+      // smooth width + target around the loop so neither jags where the matched
+      // neighbour index flips between adjacent samples
+      const R = 4;
+      const wArr = this.apronW[si];
+      const tArr = this.apronTargetY[si];
+      for (let i = 0; i < m; i++) {
+        let sw = 0;
+        let slow = 0;
+        for (let k = -R; k <= R; k++) {
+          const wi = (i + k + m) % m;
+          sw += rawW[wi];
+          slow += rawLow[wi];
+        }
+        const apW = sw / (R * 2 + 1);
+        const low = slow / (R * 2 + 1);
+        // open aprons (full width) settle gently to the distant base floor;
+        // clipped ones settle to the local low shared with the neighbour
+        const openness = Math.min(apW / APRON_W, 1);
+        wArr[i] = apW;
+        // CAP at this sample's own road height: smoothing `low` can lift it
+        // above a sample that sits in a local elevation dip, which would tilt
+        // the apron UP above the road and poke a thin grass fin through at tight
+        // hairpins. The cap guarantees the apron only ever grades down.
+        tArr[i] = Math.min(s[i].y, low + (floor - low) * openness);
+      }
+    }
+  }
+
+  /**
    * Road height directly under a nearest-point result, interpolated along the
    * centerline between the matched sample and its neighbour (no banking, so
    * lateral offset doesn't change height). Used to sit the cars on the road.
@@ -475,21 +576,23 @@ export class Track {
   }
 
   /**
-   * Terrain height anywhere in the world, matching the per-sample grass apron
-   * (scene.buildApron) so trackside scenery sits on it. Inside the wall the
-   * ground is the road's own height; outside, it ramps from the road height
-   * down to the base floor (minY) over APRON_W, then stays flat. Derived from
-   * the single nearest sample, never a blend, so it can never rise above the
-   * local road and bury it.
+   * Terrain height anywhere in the world, reading the exact same per-sample
+   * grass-apron model the apron MESH is built from (apronW / apronTargetY, see
+   * buildTerrain), so trackside scenery sits flush on the ground it sees — no
+   * floating, no sinking. Inside the wall the ground is the road's own height;
+   * outside, it grades from the road height to that sample's graded target over
+   * that sample's apron width. Derived from the single nearest sample, never a
+   * blend, and the target never exceeds the road, so it can't bury the road.
    */
   groundHeightAt(x: number, z: number, hint = 0): number {
     const near = this.nearest(x, z, hint);
     const p = this.samples[near.idx];
-    const wallW = (near.lateral >= 0 ? p.wn : p.wp) + RUNOFF;
+    const si = near.lateral >= 0 ? 0 : 1;
+    const wallW = (si === 0 ? p.wn : p.wp) + RUNOFF;
     const latAbs = Math.abs(near.lateral);
     if (latAbs <= wallW) return p.y;
-    const t = Math.min((latAbs - wallW) / APRON_W, 1);
-    return p.y + (this.minY - 1 - p.y) * t;
+    const t = Math.min((latAbs - wallW) / this.apronW[si][near.idx], 1);
+    return p.y + (this.apronTargetY[si][near.idx] - p.y) * t;
   }
 
   /**

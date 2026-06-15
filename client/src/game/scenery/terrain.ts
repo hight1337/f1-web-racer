@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { APRON_W, RUNOFF, Track } from "../track";
+import { RUNOFF, Track } from "../track";
 import { DETAIL_UV, makeGroundDetailTexture } from "../trackMesh";
 
 type Disposables = { dispose(): void }[];
@@ -116,55 +116,25 @@ export function buildGround(track: Track, disposables: Disposables) {
 }
 
 /**
- * The graded grass apron bridging the road edge to the base ground. Built per
- * sample exactly like the verge/walls (runs broken at figure-8 crossovers):
- * the inner edge sits flush with the road height at the wall, the outer edge
- * drops toward the base floor over APRON_W. Because every vertex is derived
- * from the real sample height, the terrain meets the road perfectly — no
- * buried road, no cliff at the road edge — where a sampled heightfield could
- * not. Each sample's apron width is clipped to half the distance to the
- * nearest OTHER part of the lap, so a high section's apron can never drape
- * across a lower section's road (the cause of the buried-road artifact).
+ * The graded grass apron bridging the road edge to the surrounding ground.
+ * Built per sample exactly like the verge/walls (runs broken at figure-8
+ * crossovers): the inner edge sits flush with the road height at the wall, the
+ * outer edge grades down to that sample's terrain target. Every vertex derives
+ * from the real sample height, so the terrain meets the road perfectly — no
+ * buried road, no cliff at the road edge.
+ *
+ * Width and outer-edge height come straight from track.apronW / apronTargetY
+ * (see Track.buildTerrain), the SAME model groundHeightAt() reads, so the
+ * rendered ground and the surface scenery is placed on match exactly. That
+ * model is what fixes the elevation gaps: each side reaches the midline to a
+ * close neighbour and grades to the LOWER of the two road heights, so two close
+ * sections meet flush at a shared height (no seam, no see-through hole) and the
+ * grass never rises above a road or its wall (no bulge over the track). On the
+ * open infield/outfield the apron is full width and settles to the flat floor.
  */
 export function buildApron(track: Track, disposables: Disposables) {
   const s = track.samples;
   const m = s.length;
-  const floor = track.minY - 1;
-  // indices this close (in lap order) are the same continuous stretch, not a
-  // separate section to clip against
-  const LAP_WIN = 50;
-
-  // per-side apron width, clipped at the Voronoi midline to the nearest other
-  // section, then smoothed along the loop so the outer edge isn't jagged
-  const widths: number[][] = [];
-  for (const side of [1, -1]) {
-    const raw = new Array<number>(m);
-    for (let i = 0; i < m; i++) {
-      const p = s[i];
-      const w = (side === 1 ? p.wn : p.wp) + RUNOFF;
-      const wx = p.x + p.nx * side * w;
-      const wz = p.z + p.nz * side * w;
-      let best = Infinity;
-      for (let j = 0; j < m; j += 3) {
-        const lap = Math.min(Math.abs(i - j), m - Math.abs(i - j));
-        if (lap <= LAP_WIN) continue;
-        const dx = wx - s[j].x;
-        const dz = wz - s[j].z;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < best) best = d2;
-      }
-      raw[i] = Math.min(APRON_W, Math.max(2, Math.sqrt(best) * 0.5 - 1));
-    }
-    // moving-average smoothing of the width around the loop
-    const sm = new Array<number>(m);
-    const R = 4;
-    for (let i = 0; i < m; i++) {
-      let sum = 0;
-      for (let k = -R; k <= R; k++) sum += raw[(i + k + m) % m];
-      sm[i] = sum / (R * 2 + 1);
-    }
-    widths.push(sm);
-  }
 
   const pos: number[] = [];
   const col: number[] = [];
@@ -174,7 +144,8 @@ export function buildApron(track: Track, disposables: Disposables) {
 
   for (let si = 0; si < 2; si++) {
     const side = si === 0 ? 1 : -1;
-    const wArr = widths[si];
+    const wArr = track.apronW[si];
+    const tArr = track.apronTargetY[si];
     let runStart = -1;
     const flush = (end: number) => {
       if (runStart < 0 || end - runStart < 2) {
@@ -186,12 +157,8 @@ export function buildApron(track: Track, disposables: Disposables) {
         const wi = i % m;
         const p = s[wi];
         const w = (side === 1 ? p.wn : p.wp) + RUNOFF;
-        const apW = wArr[wi];
-        const outer = w + apW;
-        // outer height ramps road→floor at the same rate everywhere, so a
-        // clipped (narrow) apron only descends part-way before the base ground
-        // takes over rather than diving steeply to the floor
-        const outerY = p.y + (floor - p.y) * Math.min(apW / APRON_W, 1);
+        const outer = w + wArr[wi];
+        const outerY = tArr[wi]; // graded target ≤ road height (never bulges up)
         const ax = p.x + p.nx * side * w;
         const az = p.z + p.nz * side * w;
         const bx = p.x + p.nx * side * outer;
