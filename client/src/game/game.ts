@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { Sky } from "three/examples/jsm/objects/Sky.js";
 import {
   GO_HOLD_MAX_MS,
   GO_HOLD_MIN_MS,
@@ -20,21 +20,36 @@ import { CarSim } from "./physics";
 import { RaceTracker } from "./raceTracker";
 import { RacingLine } from "./racingLine";
 import { RemoteCar } from "./remoteCar";
-import { buildWorld, World } from "./scene";
+import { buildWorld, SUN_DIR, World } from "./scene";
 import { Track } from "./track";
 import { buildTrackVisual, TrackVisual } from "./trackMesh";
 
 const STEP = 1 / 60;
 const WHEEL_R = 0.34;
 
-// one PMREM environment for the whole session — gives PBR materials
-// (car paint, rims) something to reflect
+// one PMREM environment for the whole session — an OUTDOOR sky (matched to the
+// real sun direction) so every PBR surface picks up soft blue fill from above
+// and warmer light near the horizon. Replaces the old indoor RoomEnvironment,
+// whose flat studio grey read wrong on an open-air circuit and only ever
+// touched the car (the track/scenery were unlit Lambert).
 let envTexture: THREE.Texture | null = null;
 function getEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
   if (!envTexture) {
+    const sky = new Sky();
+    sky.scale.setScalar(10000);
+    const u = sky.material.uniforms;
+    u.turbidity.value = 6;
+    u.rayleigh.value = 1.5;
+    u.mieCoefficient.value = 0.005;
+    u.mieDirectionalG.value = 0.8;
+    u.sunPosition.value.copy(SUN_DIR); // same direction as the DirectionalLight
+    const skyScene = new THREE.Scene();
+    skyScene.add(sky);
     const pmrem = new THREE.PMREMGenerator(renderer);
-    envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    envTexture = pmrem.fromScene(skyScene, 0.04).texture;
     pmrem.dispose();
+    sky.geometry.dispose();
+    (sky.material as THREE.Material).dispose();
   }
   return envTexture;
 }
@@ -107,7 +122,10 @@ export class Game {
     this.track = new Track(TRACK_MAP[cfg.trackId]);
     this.world = buildWorld(this.track);
     this.world.scene.environment = getEnvironment(cfg.renderer);
-    this.world.scene.environmentIntensity = 0.45;
+    // The Sky environment is far brighter than the old indoor RoomEnvironment,
+    // so a much lower intensity gives the same soft fill without flooding the
+    // (deliberately dark) asphalt into pale concrete.
+    this.world.scene.environmentIntensity = 0.2;
     this.trackVis = buildTrackVisual(this.track);
     this.world.scene.add(this.trackVis.group);
 

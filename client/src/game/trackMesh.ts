@@ -87,13 +87,17 @@ function buildRoad(track: Track, disposables: { dispose(): void }[]) {
       pos.push(p.x + p.nx * o, y, p.z + p.nz * o);
       uv.push(o / 9, p.dist / 9); // tiling coords for the asphalt grain
     }
-    // subtle banded shade variation so the asphalt isn't flat
-    const wobble = 0.018 * Math.sin(i * 0.7) + (0.012 * ((i * 7919) % 13)) / 13;
-    const road = 0.21 + wobble;
-    const runoff = 0.31 + wobble;
+    // The asphalt TONE comes from the (dark, aggregate) grain map; these vertex
+    // colours are multipliers that carry the banded shade variation AND clearly
+    // separate the two surfaces: the central RACING lane is lighter (clean,
+    // driven-in tarmac) while the paved RUN-OFF aprons either side are darker,
+    // so where you should drive reads at a glance.
+    const wobble = 0.05 * Math.sin(i * 0.7) + (0.04 * ((i * 7919) % 13)) / 13;
+    const racing = 0.98 + wobble;
+    const runoff = 0.58 + wobble;
     c.setRGB(runoff, runoff, runoff + 0.008);
     col.push(c.r, c.g, c.b, c.r, c.g, c.b); // runoff pair (outer, inner)
-    c.setRGB(road, road, road + 0.012);
+    c.setRGB(racing, racing, racing + 0.014);
     col.push(c.r, c.g, c.b, c.r, c.g, c.b); // racing surface pair
     c.setRGB(runoff, runoff, runoff + 0.008);
     col.push(c.r, c.g, c.b, c.r, c.g, c.b); // runoff pair
@@ -114,33 +118,111 @@ function buildRoad(track: Track, disposables: { dispose(): void }[]) {
   // track direction (CW vs CCW) varies per circuit, so the winding isn't
   // guaranteed — render both faces
   const grain = makeAsphaltTexture();
-  const mat = new THREE.MeshLambertMaterial({
+  // Standard (not Lambert) so the asphalt samples scene.environment — soft sky
+  // fill across the whole surface, the same model the car is lit by. High
+  // roughness keeps it matte: a faint sheen, never a mirror.
+  const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     map: grain, // near-white noise, multiplies the vertex tint
+    roughness: 0.92,
+    metalness: 0,
     side: THREE.DoubleSide,
   });
   disposables.push(geo, mat, grain);
   return new THREE.Mesh(geo, mat);
 }
 
-/** subtle tiling noise so the asphalt has visible grain */
+const clamp8 = (n: number) => (n < 0 ? 0 : n > 255 ? 255 : n);
+
+/**
+ * Dark asphalt: a mid-dark base, fine grain, and scattered aggregate stones
+ * (mostly darker, a few lighter) so the surface reads as real tarmac rather
+ * than flat grey. Tagged sRGB so it decodes to the right (darker) linear tone
+ * under the PBR/IBL pipeline. This map carries the asphalt TONE; the road's
+ * vertex colours are near-white multipliers (see buildRoad).
+ */
 function makeAsphaltTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 128;
+  canvas.width = canvas.height = 256;
   const ctx = canvas.getContext("2d")!;
-  const img = ctx.createImageData(128, 128);
   let seed = 9001;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
     return seed / 2147483647;
   };
+  ctx.fillStyle = "#5b5b60";
+  ctx.fillRect(0, 0, 256, 256);
+  // aggregate: small stones, ~70% darker chips, ~30% lighter flecks
+  for (let k = 0; k < 2200; k++) {
+    const x = rand() * 256;
+    const y = rand() * 256;
+    const r = 0.6 + rand() * 1.9;
+    const v = rand() < 0.7 ? 40 + rand() * 34 : 130 + rand() * 70;
+    ctx.fillStyle = `rgba(${v},${v},${v + 2},0.55)`;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // fine per-pixel grain on top
+  const img = ctx.getImageData(0, 0, 256, 256);
   for (let i = 0; i < img.data.length; i += 4) {
-    const n = 205 + rand() * 50;
-    img.data[i] = img.data[i + 1] = img.data[i + 2] = n;
-    img.data[i + 3] = 255;
+    const n = (rand() - 0.5) * 30;
+    img.data[i] = clamp8(img.data[i] + n);
+    img.data[i + 1] = clamp8(img.data[i + 1] + n);
+    img.data[i + 2] = clamp8(img.data[i + 2] + n);
   }
   ctx.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+/** world-space planar UV scale for the verge/apron ground-detail map */
+export const DETAIL_UV = 0.11;
+
+/**
+ * Shared greyscale ground detail (mottled clumps + speckle) for grass and
+ * gravel. Kept near-neutral so the per-vertex colour sets the hue (green vs
+ * tan) and this only adds the broken-up surface texture. Exported for the
+ * apron + infield in scene.ts so all the off-track ground matches.
+ */
+export function makeGroundDetailTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+  let seed = 4242;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  ctx.fillStyle = "#b4b4b4";
+  ctx.fillRect(0, 0, 256, 256);
+  // soft patches of lighter/darker ground
+  for (let k = 0; k < 150; k++) {
+    const x = rand() * 256;
+    const y = rand() * 256;
+    const r = 7 + rand() * 28;
+    const v = rand() < 0.5 ? 135 + rand() * 45 : 195 + rand() * 50;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(${v},${v},${v},0.45)`);
+    g.addColorStop(1, `rgba(${v},${v},${v},0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // fine speckle / blades
+  const img = ctx.getImageData(0, 0, 256, 256);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const n = (rand() - 0.5) * 50;
+    img.data[i] = clamp8(img.data[i] + n);
+    img.data[i + 1] = clamp8(img.data[i + 1] + n);
+    img.data[i + 2] = clamp8(img.data[i + 2] + n);
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   return tex;
 }
@@ -157,6 +239,7 @@ function buildVerge(track: Track, disposables: { dispose(): void }[]) {
   const m = s.length;
   const pos: number[] = [];
   const col: number[] = [];
+  const uv: number[] = [];
   const idx: number[] = [];
   const c = new THREE.Color();
 
@@ -176,17 +259,22 @@ function buildVerge(track: Track, disposables: { dispose(): void }[]) {
         const outer = w + RUNOFF;
         // verge sits just below the asphalt lip so the road edge stays crisp
         const y = p.y + ROAD_Y - 0.004;
-        pos.push(
-          p.x + p.nx * side * inner, y, p.z + p.nz * side * inner,
-          p.x + p.nx * side * outer, y, p.z + p.nz * side * outer,
-        );
-        // gravel: warm tan; grass: muted green. Subtle banded noise so neither
-        // reads as a flat fill.
+        const ix = p.x + p.nx * side * inner;
+        const iz = p.z + p.nz * side * inner;
+        const ox = p.x + p.nx * side * outer;
+        const oz = p.z + p.nz * side * outer;
+        pos.push(ix, y, iz, ox, y, oz);
+        // world-planar UVs so the detail map flows continuously across the
+        // little per-sample strips instead of seaming at every one
+        uv.push(ix * DETAIL_UV, iz * DETAIL_UV, ox * DETAIL_UV, oz * DETAIL_UV);
+        // gravel: warm tan; grass: muted green. Tones are deliberately dark +
+        // desaturated to sit right under the sky IBL; the detail map adds the
+        // broken-up surface so neither reads as a flat fill.
         const wob = 0.02 * Math.sin(wi * 0.5) + (0.015 * ((wi * 6271) % 11)) / 11;
         if (track.vergeKind(wi, side) === "gravel") {
-          c.setRGB(0.62 + wob, 0.56 + wob, 0.43 + wob);
+          c.setRGB(0.5 + wob, 0.43 + wob, 0.32 + wob);
         } else {
-          c.setRGB(0.24 + wob * 0.6, 0.46 + wob, 0.2 + wob * 0.6);
+          c.setRGB(0.22 + wob * 0.6, 0.4 + wob, 0.17 + wob * 0.6);
         }
         col.push(c.r, c.g, c.b, c.r, c.g, c.b);
         if (i > runStart) {
@@ -208,13 +296,22 @@ function buildVerge(track: Track, disposables: { dispose(): void }[]) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  const mat = new THREE.MeshLambertMaterial({
+  // Standard so the gravel/grass verge takes the same outdoor sky fill as the
+  // road it borders (see scene.environment) — keeps the surfaces coherent. The
+  // shared detail map (tinted by the per-vertex tan/green) gives it real
+  // granular surface instead of a flat colour.
+  const detail = makeGroundDetailTexture();
+  const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
+    map: detail,
+    roughness: 1,
+    metalness: 0,
     side: THREE.DoubleSide,
   });
-  disposables.push(geo, mat);
+  disposables.push(geo, mat, detail);
   return new THREE.Mesh(geo, mat);
 }
 
@@ -261,14 +358,45 @@ function buildEdgeLines(track: Track, disposables: { dispose(): void }[]) {
   return new THREE.Mesh(geo, mat);
 }
 
+/** along-track UV scale for the kerb stripe texture (repeat ≈ every 2 m) */
+const KERB_U = 0.5;
+
+/** red/white kerb stripes with baked-in grime + scuffing, tagged sRGB */
+function makeKerbTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 16;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#c62c2c"; // racing red (1 m stripe)
+  ctx.fillRect(0, 0, 32, 16);
+  ctx.fillStyle = "#d7d7da"; // off-white (1 m stripe)
+  ctx.fillRect(32, 0, 32, 16);
+  // deterministic grime: scuff flecks + rubber pickup
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  for (let k = 0; k < 150; k++) {
+    const x = rand() * 64;
+    const y = rand() * 16;
+    ctx.fillStyle = `rgba(38,34,32,${0.04 + rand() * 0.13})`;
+    ctx.fillRect(x, y, 1 + rand() * 2, 1 + rand() * 2);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
 function buildKerbs(track: Track, disposables: { dispose(): void }[]) {
   const s = track.samples;
   const m = s.length;
   const pos: number[] = [];
   const col: number[] = [];
+  const uv: number[] = [];
   const idx: number[] = [];
-  const red = new THREE.Color(0xd8262a);
-  const white = new THREE.Color(0xe8e8e8);
 
   // kerb zones come from the track (shared with the physics) so the rumble
   // strip you see is exactly where the kerb grip kicks in
@@ -297,8 +425,12 @@ function buildKerbs(track: Track, disposables: { dispose(): void }[]) {
         const oz = iz + p.nz * side * KERB_W;
         const y = p.y + ROAD_Y;
         pos.push(ix, y + 0.012, iz, mx, y + 0.085, mz, ox, y + 0.015, oz);
-        const c = Math.floor(i / 2) % 2 === 0 ? red : white;
-        for (let v = 0; v < V; v++) col.push(c.r, c.g, c.b);
+        // stripes run across the kerb (along u = track distance); v walks up
+        // the raised profile inner-lip → crest → outer-lip
+        const u = p.dist * KERB_U;
+        uv.push(u, 0, u, 0.5, u, 1);
+        // subtle profile shading; the texture supplies the red/white stripes
+        col.push(0.95, 0.95, 0.95, 1, 1, 1, 0.82, 0.82, 0.82);
         if (r > 0) {
           const a = base + (r - 1) * V;
           for (const k of [0, 1]) {
@@ -318,13 +450,20 @@ function buildKerbs(track: Track, disposables: { dispose(): void }[]) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  const mat = new THREE.MeshLambertMaterial({
+  // textured red/white stripes + grime; slightly glossy so the painted kerb
+  // catches a little sky sheen off the environment (wet-look rumble strip)
+  const kerbTex = makeKerbTexture();
+  const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
+    map: kerbTex,
+    roughness: 0.55,
+    metalness: 0,
     side: THREE.DoubleSide,
   });
-  disposables.push(geo, mat);
+  disposables.push(geo, mat, kerbTex);
   return new THREE.Mesh(geo, mat);
 }
 
@@ -342,11 +481,19 @@ function buildBridges(track: Track, disposables: { dispose(): void }[]) {
   const group = new THREE.Group();
   const DECK = BRIDGE_DECK; // deck thickness, meters
 
-  const concrete = new THREE.MeshLambertMaterial({
+  // Standard concrete so the bridge deck/piers sit in the same outdoor sky
+  // lighting as everything else (see scene.environment); rough, near-matte.
+  const concrete = new THREE.MeshStandardMaterial({
     color: 0x8b8f98,
+    roughness: 0.9,
+    metalness: 0,
     side: THREE.DoubleSide,
   });
-  const pierMat = new THREE.MeshLambertMaterial({ color: 0x6e7178 });
+  const pierMat = new THREE.MeshStandardMaterial({
+    color: 0x6e7178,
+    roughness: 0.9,
+    metalness: 0,
+  });
   disposables.push(concrete, pierMat);
 
   const pos: number[] = [];
@@ -446,19 +593,79 @@ function buildBridges(track: Track, disposables: { dispose(): void }[]) {
   return group;
 }
 
+/** along-track UV scale for the barrier texture (one panel-pair ≈ every 4 m) */
+const BARRIER_U = 0.25;
+
+/**
+ * Trackside barrier panels: clean white panels alternating with red diagonal
+ * hazard-stripe panels, a dark top rail + post seams, and a grimy ground line.
+ * Drawn into a tile that repeats along the barrier (sRGB). Replaces the old
+ * flat red/white blocks — this reads as a real circuit barrier once lit.
+ */
+function makeBarrierTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128; // 64px white panel + 64px striped panel ≈ 4 m
+  canvas.height = 32;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#e2e2e6";
+  ctx.fillRect(0, 0, 128, 32);
+  // right panel: red diagonal hazard stripes
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(64, 0, 64, 32);
+  ctx.clip();
+  ctx.fillStyle = "#cf3030";
+  for (let x = 32; x < 168; x += 22) {
+    ctx.beginPath();
+    ctx.moveTo(x, -2);
+    ctx.lineTo(x + 11, -2);
+    ctx.lineTo(x + 11 - 36, 34);
+    ctx.lineTo(x - 36, 34);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+  // dark post seams between panels + at the tile edges
+  ctx.fillStyle = "#34343a";
+  ctx.fillRect(62, 0, 4, 32);
+  ctx.fillRect(0, 0, 2, 32);
+  ctx.fillRect(126, 0, 2, 32);
+  // top rail cap
+  ctx.fillStyle = "#2c2c31";
+  ctx.fillRect(0, 0, 128, 3);
+  // grimy ground-contact gradient along the bottom
+  const grime = ctx.createLinearGradient(0, 23, 0, 32);
+  grime.addColorStop(0, "rgba(48,44,40,0)");
+  grime.addColorStop(1, "rgba(44,40,36,0.55)");
+  ctx.fillStyle = grime;
+  ctx.fillRect(0, 23, 128, 9);
+  // speckled dirt
+  let seed = 99;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  for (let k = 0; k < 220; k++) {
+    const x = rand() * 128;
+    const y = rand() * 32;
+    ctx.fillStyle = `rgba(28,26,24,${0.03 + rand() * 0.09})`;
+    ctx.fillRect(x, y, 1 + rand() * 2, 1 + rand() * 2);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
 function buildWalls(track: Track, disposables: { dispose(): void }[]) {
   const s = track.samples;
   const m = s.length;
   const pos: number[] = [];
   const col: number[] = [];
+  const uv: number[] = [];
   const idx: number[] = [];
-  // unlit, pre-shaded barrier blocks: alternating red/white sections with a
-  // darker base — reads cleanly at speed from any angle
-  const blockA = new THREE.Color(0xe4e4e8);
-  const blockB = new THREE.Color(0xd23434);
-  const tmp = new THREE.Color();
-  const H = 1.0;
-  const BLOCK = 12; // samples per color block (~36m)
+  const H = 1.6; // barrier height (visual mesh; collisions use track width)
 
   // ribbons in runs, broken where another lap section crosses (figure-8) —
   // a wall must never cut across drivable road
@@ -476,9 +683,11 @@ function buildWalls(track: Track, disposables: { dispose(): void }[]) {
         const x = p.x + p.nx * side * w;
         const z = p.z + p.nz * side * w;
         pos.push(x, p.y, z, x, p.y + H, z);
-        const c = Math.floor(i / BLOCK) % 2 === 0 ? blockA : blockB;
-        tmp.copy(c).multiplyScalar(0.72); // shaded base
-        col.push(tmp.r, tmp.g, tmp.b, c.r, c.g, c.b);
+        const u = p.dist * BARRIER_U;
+        uv.push(u, 0, u, 1); // v: 0 bottom (grime) → 1 top (rail)
+        // neutral vertical gradient: a touch darker at the base grounds the
+        // panel; the texture carries the white/red design, lighting does shading
+        col.push(0.64, 0.64, 0.64, 1, 1, 1);
         if (i > runStart) {
           const a = offset + (i - runStart - 1) * 2;
           idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
@@ -498,12 +707,20 @@ function buildWalls(track: Track, disposables: { dispose(): void }[]) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
-  const mat = new THREE.MeshBasicMaterial({
+  geo.computeVertexNormals(); // Standard material needs normals to be lit
+  // Lit (was unlit MeshBasicMaterial — the flat blocks were the scene's
+  // weakest element). Now it sits in the sun + sky env like everything else.
+  const barrierTex = makeBarrierTexture();
+  const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
+    map: barrierTex,
+    roughness: 0.7,
+    metalness: 0,
     side: THREE.DoubleSide,
   });
-  disposables.push(geo, mat);
+  disposables.push(geo, mat, barrierTex);
   return new THREE.Mesh(geo, mat);
 }
 

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { APRON_W, RUNOFF, Track } from "./track";
+import { DETAIL_UV, makeGroundDetailTexture } from "./trackMesh";
 
 export interface World {
   scene: THREE.Scene;
@@ -16,7 +17,7 @@ export interface World {
 // The sun is a parallel light, so shading depends only on its DIRECTION, never
 // its position. We keep the original look direction and just park the light a
 // fixed distance up-sun of whatever point we want shadowed.
-const SUN_DIR = new THREE.Vector3(300, 500, 200).normalize();
+export const SUN_DIR = new THREE.Vector3(300, 500, 200).normalize();
 const SUN_DIST = 320;
 // The blocky "rectangular" shadow edges are texel aliasing, and the only real
 // fix is shrinking WORLD-UNITS-PER-TEXEL = (2*SHADOW_HALF) / SHADOW_MAP. No blur
@@ -48,7 +49,10 @@ export function buildWorld(track: Track): World {
   scene.background = new THREE.Color(0x87bfe8);
   scene.fog = new THREE.Fog(0x9cc8e8, 600, 2400);
 
-  const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x3e5f33, 0.9);
+  // Hemi fill is trimmed (was 0.9) now that EVERY surface samples the outdoor
+  // sky environment (scene.environment, set in game.ts) for soft sky/ground
+  // fill — the two would otherwise double up and wash the scene out.
+  const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x3e5f33, 0.6);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff3d6, 1.5);
   sun.position.copy(SUN_DIR).multiplyScalar(SUN_DIST);
@@ -66,10 +70,11 @@ export function buildWorld(track: Track): World {
   shadowCam.top = SHADOW_HALF;
   shadowCam.bottom = -SHADOW_HALF;
   // With the texels now fine, PCF only has to soften the EDGE. radius spreads
-  // the existing taps into a small bounded penumbra (~radius*texel ≈ 10 cm) —
-  // soft, but it can't balloon like VSM did. Bounded penumbra + fine texels =
-  // soft AND clean.
-  sun.shadow.radius = 4;
+  // the existing taps into a small bounded penumbra (~radius*texel ≈ 15 cm) —
+  // soft, but it can't balloon like VSM would. Bounded penumbra + fine texels =
+  // soft AND clean. NOTE: radius is only honoured under PCFShadowMap — the
+  // previous PCFSoftShadowMap silently ignored it (see main.ts shadowMap.type).
+  sun.shadow.radius = 6;
   // small negative depth bias kills acne on the near-flat road/grass; a light
   // normal-offset cleans the car's curved bodywork. Both kept low — the tight
   // frustum gives plenty of depth precision, and a low normalBias keeps the
@@ -208,7 +213,9 @@ function buildGround(track: Track, disposables: { dispose(): void }[]) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 256;
   const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#4d8a3d";
+  // darker, desaturated infield grass that matches the verge/apron tone (the
+  // old base + pale tint read far too bright under the new sky IBL)
+  ctx.fillStyle = "#39632d";
   ctx.fillRect(0, 0, 256, 256);
   let seed = 77;
   const rnd = () => {
@@ -216,16 +223,24 @@ function buildGround(track: Track, disposables: { dispose(): void }[]) {
     return seed / 2147483647;
   };
   for (let i = 0; i < 1600; i++) {
-    const g = 120 + rnd() * 40;
-    ctx.fillStyle = `rgba(${50 + rnd() * 30},${g},${45 + rnd() * 25},0.5)`;
+    const g = 92 + rnd() * 34;
+    ctx.fillStyle = `rgba(${38 + rnd() * 24},${g},${34 + rnd() * 20},0.5)`;
     ctx.fillRect(rnd() * 256, rnd() * 256, 2 + rnd() * 4, 2 + rnd() * 4);
   }
   const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(140, 140);
 
   const geo = new THREE.CircleGeometry(3200, 48);
-  const mat = new THREE.MeshLambertMaterial({ map: tex, color: 0xdfffd0 });
+  // Standard (not Lambert) so the ground samples scene.environment — the same
+  // soft outdoor sky IBL the car gets — instead of only the sun + hemi fill.
+  // No colour tint now: the (darkened) texture carries the tone directly.
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    roughness: 1,
+    metalness: 0,
+  });
   disposables.push(geo, mat, tex);
   const ground = new THREE.Mesh(geo, mat);
   ground.rotation.x = -Math.PI / 2;
@@ -287,6 +302,7 @@ function buildApron(track: Track, disposables: { dispose(): void }[]) {
 
   const pos: number[] = [];
   const col: number[] = [];
+  const uv: number[] = [];
   const idx: number[] = [];
   const c = new THREE.Color();
 
@@ -310,13 +326,16 @@ function buildApron(track: Track, disposables: { dispose(): void }[]) {
         // clipped (narrow) apron only descends part-way before the base ground
         // takes over rather than diving steeply to the floor
         const outerY = p.y + (floor - p.y) * Math.min(apW / APRON_W, 1);
-        pos.push(
-          p.x + p.nx * side * w, p.y, p.z + p.nz * side * w,
-          p.x + p.nx * side * outer, outerY, p.z + p.nz * side * outer,
-        );
-        // grass tone matching the verge, with the same subtle banded noise
+        const ax = p.x + p.nx * side * w;
+        const az = p.z + p.nz * side * w;
+        const bx = p.x + p.nx * side * outer;
+        const bz = p.z + p.nz * side * outer;
+        pos.push(ax, p.y, az, bx, outerY, bz);
+        // world-planar UVs so the detail map matches the verge's continuously
+        uv.push(ax * DETAIL_UV, az * DETAIL_UV, bx * DETAIL_UV, bz * DETAIL_UV);
+        // grass tone matching the (darkened) verge, same subtle banded noise
         const wob = 0.02 * Math.sin(wi * 0.5) + (0.015 * ((wi * 6271) % 11)) / 11;
-        c.setRGB(0.24 + wob * 0.6, 0.46 + wob, 0.2 + wob * 0.6);
+        c.setRGB(0.22 + wob * 0.6, 0.4 + wob, 0.17 + wob * 0.6);
         col.push(c.r, c.g, c.b, c.r, c.g, c.b);
         if (i > runStart) {
           const a = offset + (i - runStart - 1) * 2;
@@ -339,13 +358,21 @@ function buildApron(track: Track, disposables: { dispose(): void }[]) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  const mat = new THREE.MeshLambertMaterial({
+  // Standard so the apron grass picks up the outdoor sky environment fill, in
+  // step with the road/verge/ground around it (see scene.environment). Shares
+  // the verge's granular detail map (tinted green by the per-vertex colour).
+  const detail = makeGroundDetailTexture();
+  const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
+    map: detail,
+    roughness: 1,
+    metalness: 0,
     side: THREE.DoubleSide,
   });
-  disposables.push(geo, mat);
+  disposables.push(geo, mat, detail);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true; // grass apron catches the scenery's shadows
   return mesh;
@@ -787,14 +814,15 @@ function buildBanners(
       while (off + len < m && open(start + off + len)) len++;
       // only bother with runs long enough to read as a sponsor section
       if (len >= step * 4) {
-        // half a slot of inset at each end so a board never kisses the corner;
-        // a one-board breather after every 8 keeps the sectioned look
+        // half a slot of inset at each end so a board never kisses the corner,
+        // then evenly-spaced boards down the straight. PITCH is two slots per
+        // board (one board, then a board-sized gap) so the line reads as spaced
+        // sponsor boards rather than a solid wall — even, just sparser.
+        const PITCH = step * 2;
         let local = Math.floor(step / 2);
-        let n = 0;
         while (local + Math.floor(step / 2) < len) {
           placeBoard(start + off + local, side);
-          local += step;
-          if (++n % 8 === 0) local += step;
+          local += PITCH;
         }
       }
       off += len;
