@@ -102,7 +102,7 @@ function startPractice(trackId: string, laps: number) {
         // skip if the player already left this session via Esc
         if (game !== finishedGame) return;
         endGame();
-        screens.showResults(results, "self", "BACK TO MENU", showMenu);
+        screens.showResults(results, "self", "BACK TO MENU", () => showMenu());
       }, 1800);
     },
   });

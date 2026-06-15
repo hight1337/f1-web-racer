@@ -118,7 +118,7 @@ export class Screens {
 
     // arrived via invite link: prefill the code + open the join box, but let
     // the visitor pick a name before joining instead of auto-joining
-    if (invite) {
+    if (typeof invite === "string" && /^[A-Z]{4}$/.test(invite)) {
       codeEl.value = invite;
       $("m-join-box").classList.remove("hidden");
       $("m-show-join").classList.add("active");
