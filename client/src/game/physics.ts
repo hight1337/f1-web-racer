@@ -1,4 +1,4 @@
-import { KERB_W, RUNOFF, Track } from "./track";
+import { RUNOFF, Track, type Surface } from "./track";
 import { clamp } from "./utils";
 
 export interface CarInput {
@@ -57,6 +57,17 @@ const DRAG = 0.00105; // quadratic aero drag — sets top speed ~324 km/h
 const ROLL = 0.5; // rolling resistance, m/s^2
 const RUNOFF_DRAG = 0.9; // extra decel on the runoff, m/s^2
 const RUNOFF_POWER = 0.8; // throttle effectiveness on the runoff
+// Off-track verges are NOT meant to be driven: grass is slick and draggy,
+// gravel digs in and hauls the car down fast. Both bleed speed, cut cornering
+// grip and starve the throttle, so running wide costs real lap time.
+const GRIP_GRASS = 4.5; // slippery — the car slides on the lateral axis
+const GRASS_GRIP_FACTOR = 0.5; // cornering grip on grass
+const GRASS_POWER = 0.45; // wheels spin/bog — little drive
+const GRASS_DRAG = 7.0; // extra decel on grass, m/s^2
+const GRIP_GRAVEL = 6.5; // stones bite the tyre laterally...
+const GRAVEL_GRIP_FACTOR = 0.45; // ...but cornering is still gone
+const GRAVEL_POWER = 0.25; // almost no drive — you bog down
+const GRAVEL_DRAG = 13.0; // heavy scrub: a gravel trap kills momentum
 const WALL_RESTITUTION = 0.05; // barriers absorb the hit — no pinball bounce
 const WALL_GRIND = 6.5; // m/s^2 lost while scraping along the barrier
 // half-extents of the upscaled car visuals (see carMesh CAR_VISUAL_SCALE);
@@ -64,6 +75,34 @@ const WALL_GRIND = 6.5; // m/s^2 lost while scraping along the barrier
 // nose nor a flank ever clips through the barrier mesh
 const CAR_HALF_W = 1.25;
 const CAR_HALF_L = 3.1;
+
+/** per-surface handling: lateral slip damping, cornering-grip share, throttle
+ *  effectiveness, and extra longitudinal decel (drag) */
+const SURFACE: Record<
+  Surface,
+  { grip: number; cornerFactor: number; power: number; drag: number }
+> = {
+  tarmac: { grip: GRIP, cornerFactor: 1, power: 1, drag: 0 },
+  kerb: { grip: GRIP_KERB, cornerFactor: KERB_GRIP_FACTOR, power: 1, drag: 0 },
+  runoff: {
+    grip: GRIP_RUNOFF,
+    cornerFactor: RUNOFF_GRIP_FACTOR,
+    power: RUNOFF_POWER,
+    drag: RUNOFF_DRAG,
+  },
+  grass: {
+    grip: GRIP_GRASS,
+    cornerFactor: GRASS_GRIP_FACTOR,
+    power: GRASS_POWER,
+    drag: GRASS_DRAG,
+  },
+  gravel: {
+    grip: GRIP_GRAVEL,
+    cornerFactor: GRAVEL_GRIP_FACTOR,
+    power: GRAVEL_POWER,
+    drag: GRAVEL_DRAG,
+  },
+};
 
 /**
  * Arcade car simulation on a flat track. Velocity is decomposed into a
@@ -86,6 +125,10 @@ export class CarSim {
   progress = 0;
   onRunoff = false;
   onKerb = false;
+  /** non-drivable verge (gravel or grass) — true when off the paved surface */
+  offTrack = false;
+  /** current surface under the car, for physics + surface-tinted effects */
+  surface: Surface = "tarmac";
   /** impact speed of a wall hit this step (0 = none), for audio/fx */
   wallHit = 0;
 
@@ -133,13 +176,11 @@ export class CarSim {
 
   step(dt: number, input: CarInput) {
     this.wallHit = 0;
-    const surfThrottle = this.onRunoff ? RUNOFF_POWER : 1;
-    const grip = this.onRunoff ? GRIP_RUNOFF : this.onKerb ? GRIP_KERB : GRIP;
-    const surfGrip = this.onRunoff
-      ? RUNOFF_GRIP_FACTOR
-      : this.onKerb
-        ? KERB_GRIP_FACTOR
-        : 1;
+    // surface was resolved at the end of the previous step (1/60s stale)
+    const sp = SURFACE[this.surface];
+    const surfThrottle = sp.power;
+    const grip = sp.grip;
+    const surfGrip = sp.cornerFactor;
 
     // aero downforce term, shared by traction, braking and cornering grip
     const aero = Math.min(DOWNFORCE * this.vF * this.vF, DOWNFORCE_MAX);
@@ -175,8 +216,8 @@ export class CarSim {
     if (input.throttle === 0 && Math.abs(this.vF) > 1) {
       this.vF -= Math.sign(this.vF) * ENGINE_BRAKE * dt;
     }
-    if (this.onRunoff) {
-      this.vF -= Math.sign(this.vF) * RUNOFF_DRAG * dt;
+    if (sp.drag > 0) {
+      this.vF -= Math.sign(this.vF) * sp.drag * dt;
     }
     if (Math.abs(this.vF) < 0.05 && input.throttle === 0) this.vF = 0;
 
@@ -235,8 +276,10 @@ export class CarSim {
     const s = this.track.samples[near.idx];
     const roadW = near.lateral > 0 ? s.wn : s.wp;
     const absLat = Math.abs(near.lateral);
-    this.onKerb = absLat > roadW && absLat <= roadW + KERB_W;
-    this.onRunoff = absLat > roadW + KERB_W;
+    this.surface = this.track.surfaceAt(near.idx, near.lateral);
+    this.onKerb = this.surface === "kerb";
+    this.onRunoff = this.surface === "runoff";
+    this.offTrack = this.surface === "gravel" || this.surface === "grass";
 
     // wall clamp: clearance depends on how the car is angled to the wall —
     // a nose-first hit needs half a car LENGTH of room, a parallel slide

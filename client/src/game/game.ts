@@ -369,6 +369,13 @@ export class Game {
     }
     intensity = Math.max(intensity, Math.min(1, Math.abs(this.sim.vL) * 0.28)); // slides
     if (this.sim.wallHit > 1) intensity = 1; // impacts
+    // off-track verges throw up dust whenever the car is moving over them,
+    // tinted to the surface — tan for gravel, dry-green for grass
+    let dust = 0xcfcfd2;
+    if (this.sim.offTrack && speed > 4) {
+      intensity = Math.max(intensity, Math.min(1, speed / 22));
+      dust = this.sim.surface === "gravel" ? 0xb39b6e : 0x7c9450;
+    }
     if (intensity > 0.12) {
       // emit at both rear wheel contact patches
       const fx = Math.sin(this.sim.heading);
@@ -381,6 +388,7 @@ export class Game {
           this.sim.z - fz * back - fx * side * half,
           intensity * 0.5,
           STEP,
+          dust,
         );
       }
     }

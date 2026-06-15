@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { DOWNFORCE, DOWNFORCE_MAX, GRIP_BASE } from "./physics";
-import { KERB_W, RUNOFF, Track } from "./track";
+import { ASPHALT_RUNOFF, KERB_W, RUNOFF, Track } from "./track";
 
 export interface TrackVisual {
   group: THREE.Group;
@@ -22,6 +22,7 @@ export function buildTrackVisual(track: Track): TrackVisual {
   const group = new THREE.Group();
   const disposables: { dispose(): void }[] = [];
 
+  group.add(buildVerge(track, disposables));
   group.add(buildRoad(track, disposables));
   group.add(buildEdgeLines(track, disposables));
   group.add(buildKerbs(track, disposables));
@@ -55,8 +56,11 @@ function buildRoad(track: Track, disposables: { dispose(): void }[]) {
   const V = 6;
   for (let i = 0; i < m; i++) {
     const p = s[i];
+    // paved surface: asphalt runoff | racing surface | asphalt runoff. The
+    // gravel/grass verge out to the wall is a separate mesh (buildVerge).
     const offsets = [
-      p.wn + RUNOFF, p.wn, p.wn, -p.wp, -p.wp, -(p.wp + RUNOFF),
+      p.wn + ASPHALT_RUNOFF, p.wn, p.wn,
+      -p.wp, -p.wp, -(p.wp + ASPHALT_RUNOFF),
     ];
     const y = ROAD_Y + yEps(i, m);
     for (const o of offsets) {
@@ -121,6 +125,79 @@ function makeAsphaltTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/**
+ * The gravel/grass verge: the apron between the asphalt runoff and the wall.
+ * Gravel traps (tan) line the outside of corners; grass (green) fills the rest.
+ * Per-sample, per-side colouring comes straight from Track.vergeKind so the
+ * surface you see is the surface the physics slows you on. Runs break at
+ * figure-8 crossovers so a verge never paints across live road.
+ */
+function buildVerge(track: Track, disposables: { dispose(): void }[]) {
+  const s = track.samples;
+  const m = s.length;
+  const pos: number[] = [];
+  const col: number[] = [];
+  const idx: number[] = [];
+  const c = new THREE.Color();
+
+  for (const side of [1, -1]) {
+    let runStart = -1;
+    const flush = (end: number) => {
+      if (runStart < 0 || end - runStart < 2) {
+        runStart = -1;
+        return;
+      }
+      const offset = pos.length / 3;
+      for (let i = runStart; i < end; i++) {
+        const wi = i % m;
+        const p = s[wi];
+        const w = side === 1 ? p.wn : p.wp;
+        const inner = w + ASPHALT_RUNOFF;
+        const outer = w + RUNOFF;
+        // verge sits just below the asphalt lip so the road edge stays crisp
+        const y = ROAD_Y - 0.004 + yEps(wi, m);
+        pos.push(
+          p.x + p.nx * side * inner, y, p.z + p.nz * side * inner,
+          p.x + p.nx * side * outer, y, p.z + p.nz * side * outer,
+        );
+        // gravel: warm tan; grass: muted green. Subtle banded noise so neither
+        // reads as a flat fill.
+        const wob = 0.02 * Math.sin(wi * 0.5) + (0.015 * ((wi * 6271) % 11)) / 11;
+        if (track.vergeKind(wi, side) === "gravel") {
+          c.setRGB(0.62 + wob, 0.56 + wob, 0.43 + wob);
+        } else {
+          c.setRGB(0.24 + wob * 0.6, 0.46 + wob, 0.2 + wob * 0.6);
+        }
+        col.push(c.r, c.g, c.b, c.r, c.g, c.b);
+        if (i > runStart) {
+          const a = offset + (i - runStart - 1) * 2;
+          idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+        }
+      }
+      runStart = -1;
+    };
+    for (let i = 0; i <= m; i++) {
+      if (i < m && !track.overlap[i]) {
+        if (runStart < 0) runStart = i;
+      } else {
+        flush(i + (i === m && runStart >= 0 ? 1 : 0));
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const mat = new THREE.MeshLambertMaterial({
+    vertexColors: true,
+    side: THREE.DoubleSide,
+  });
+  disposables.push(geo, mat);
+  return new THREE.Mesh(geo, mat);
+}
+
 /** continuous white boundary lines at the racing-surface edges */
 function buildEdgeLines(track: Track, disposables: { dispose(): void }[]) {
   const s = track.samples;
@@ -173,17 +250,9 @@ function buildKerbs(track: Track, disposables: { dispose(): void }[]) {
   const red = new THREE.Color(0xd8262a);
   const white = new THREE.Color(0xe8e8e8);
 
-  // mark kerb zones around tight-enough corners, padded a few samples;
-  // none where another lap section crosses through
-  const kerb = new Array<boolean>(m).fill(false);
-  for (let i = 0; i < m; i++) {
-    if (Math.abs(s[i].curv) > 0.011) {
-      for (let k = -4; k <= 4; k++) kerb[(i + k + m) % m] = true;
-    }
-  }
-  for (let i = 0; i < m; i++) {
-    if (track.overlap[i]) kerb[i] = false;
-  }
+  // kerb zones come from the track (shared with the physics) so the rumble
+  // strip you see is exactly where the kerb grip kicks in
+  const kerb = track.kerbZone;
 
   // raised profile: road edge -> crest at mid-kerb -> back down outside,
   // so kerbs read as 3D rumble strips instead of painted stripes
@@ -302,7 +371,7 @@ function buildWalls(track: Track, disposables: { dispose(): void }[]) {
 
 function buildStartLine(track: Track, disposables: { dispose(): void }[]) {
   const s0 = track.samples[0];
-  const width = s0.wn + s0.wp + RUNOFF * 2; // span the full paved surface
+  const width = s0.wn + s0.wp + ASPHALT_RUNOFF * 2; // span the full paved surface
 
   const canvas = document.createElement("canvas");
   canvas.width = 128;

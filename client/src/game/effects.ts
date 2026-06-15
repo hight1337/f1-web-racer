@@ -41,13 +41,23 @@ export class TireSmoke {
     }
   }
 
-  /** request smoke at a world position; intensity 0..1 gates the rate */
-  emit(x: number, z: number, intensity: number, dt: number) {
+  /**
+   * Request a puff at a world position; intensity 0..1 gates the rate. `color`
+   * tints it — grey tyre smoke by default, tan/green dust kicked up off-track.
+   */
+  emit(
+    x: number,
+    z: number,
+    intensity: number,
+    dt: number,
+    color = 0xcfcfd2,
+  ) {
     this.spawnBudget += MAX_SPAWN_PER_SEC * Math.min(1, intensity) * dt;
     while (this.spawnBudget >= 1) {
       this.spawnBudget -= 1;
       const p = this.pool[this.next];
       this.next = (this.next + 1) % POOL;
+      (p.sprite.material as THREE.SpriteMaterial).color.set(color);
       p.sprite.visible = true;
       p.sprite.position.set(
         x + (Math.random() - 0.5) * 0.5,

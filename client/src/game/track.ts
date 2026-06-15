@@ -5,6 +5,19 @@ import { wrapAngle } from "./utils";
 export const RUNOFF = 5;
 /** kerb width outside the road edge, still decent grip */
 export const KERB_W = 1.4;
+/**
+ * Of the RUNOFF margin, the inner strip is paved asphalt runoff — drivable but
+ * dusty (the old behaviour). The remainder, out to the wall, is a non-drivable
+ * gravel/grass VERGE that scrubs speed hard. Layering them turns a flat grey
+ * apron into a track that reads like a real circuit and punishes running wide.
+ */
+export const ASPHALT_RUNOFF = 2.5;
+/** what the car is sitting on — drives grip physics AND which apron renders */
+export type Surface = "tarmac" | "kerb" | "runoff" | "gravel" | "grass";
+/** corner sharpness (rad/m) that earns a painted kerb */
+const KERB_CURV = 0.011;
+/** corner sharpness (rad/m) whose OUTSIDE verge becomes a gravel trap */
+const GRAVEL_CURV = 0.0065;
 /** resampled centerline spacing, meters */
 const SPACING = 3;
 const N_GATES = 10;
@@ -106,6 +119,12 @@ export class Track {
    * cutting across the road.
    */
   readonly overlap: boolean[];
+  /**
+   * Samples that get a painted kerb (sharp enough corner, not at a crossover).
+   * Shared by the physics (kerb grip) and the mesh (kerb stripes) so the rumble
+   * you feel is exactly the rumble you see.
+   */
+  readonly kerbZone: boolean[];
 
   constructor(data: TrackData) {
     this.data = data;
@@ -202,6 +221,46 @@ export class Track {
         }
       }
     }
+
+    // kerb zones: sharp-enough corners, padded a few samples; none where a
+    // distant lap section crosses through (the apron is suppressed there)
+    this.kerbZone = new Array(m).fill(false);
+    for (let i = 0; i < m; i++) {
+      if (Math.abs(this.samples[i].curv) > KERB_CURV) {
+        for (let k = -4; k <= 4; k++) this.kerbZone[(i + k + m) % m] = true;
+      }
+    }
+    for (let i = 0; i < m; i++) {
+      if (this.overlap[i]) this.kerbZone[i] = false;
+    }
+  }
+
+  /**
+   * Which surface sits under a point given its nearest sample and signed
+   * lateral offset. Bands outward from the road edge: kerb (sharp corners
+   * only) → paved asphalt runoff → gravel/grass verge → (wall beyond RUNOFF).
+   */
+  surfaceAt(idx: number, lateral: number): Surface {
+    const s = this.samples[idx];
+    const side = lateral >= 0 ? 1 : -1;
+    const roadW = side === 1 ? s.wn : s.wp;
+    const a = Math.abs(lateral);
+    if (a <= roadW) return "tarmac";
+    if (a <= roadW + KERB_W && this.kerbZone[idx]) return "kerb";
+    if (a <= roadW + ASPHALT_RUNOFF) return "runoff";
+    return this.vergeKind(idx, side);
+  }
+
+  /**
+   * The verge (gravel/grass apron) type for a sample on a given side. Gravel
+   * traps line the OUTSIDE of real corners; everything else is grassed.
+   * `side` is +1 along +normal (the wn edge), -1 along -normal (the wp edge).
+   */
+  vergeKind(idx: number, side: number): "gravel" | "grass" {
+    const c = this.samples[idx].curv;
+    return Math.abs(c) > GRAVEL_CURV && side === Math.sign(c)
+      ? "gravel"
+      : "grass";
   }
 
   /**
