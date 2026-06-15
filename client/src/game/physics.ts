@@ -37,6 +37,22 @@ export const DOWNFORCE_MAX = 30; // aero grip cap, m/s^2
 const SLIDE_DRAG = 0.4; // speed scrub per m/s of lateral sliding, 1/s
 const GRIP = 9.0; // lateral slip damping on tarmac, 1/s
 const GRIP_RUNOFF = 6.0; // paved runoff: dusty, a bit less grip
+const GRIP_KERB = 7.6; // kerb: a bit less than tarmac, more than runoff
+// --- feel modifiers (layered on the stable kinematic model) ----------------
+// Friction circle: power also trims cornering grip (mild understeer-on-power),
+// on top of the existing brake trade-off. Kept small so it never snaps.
+const THROTTLE_TURN_TRADEOFF = 0.2;
+// Cornering-grip surface multipliers (kerb/runoff have less grip than tarmac).
+const KERB_GRIP_FACTOR = 0.9;
+const RUNOFF_GRIP_FACTOR = 0.78;
+// Weight-transfer feel as a small, grip-capped yaw bias: braking rotates the
+// car in a touch (trail-brake), power pushes the nose wide a touch (stability).
+const TRAIL_ROTATE = 0.1;
+const POWER_PUSH = 0.1;
+// Small lateral unsettle while straddling a kerb, m/s^2.
+const KERB_KICK = 1.2;
+// Floor on the friction-circle factor so cornering grip never collapses.
+const LAT_GRIP_FLOOR = 0.35;
 const DRAG = 0.00105; // quadratic aero drag — sets top speed ~324 km/h
 const ROLL = 0.5; // rolling resistance, m/s^2
 const RUNOFF_DRAG = 0.9; // extra decel on the runoff, m/s^2
@@ -118,7 +134,12 @@ export class CarSim {
   step(dt: number, input: CarInput) {
     this.wallHit = 0;
     const surfThrottle = this.onRunoff ? RUNOFF_POWER : 1;
-    const grip = this.onRunoff ? GRIP_RUNOFF : GRIP;
+    const grip = this.onRunoff ? GRIP_RUNOFF : this.onKerb ? GRIP_KERB : GRIP;
+    const surfGrip = this.onRunoff
+      ? RUNOFF_GRIP_FACTOR
+      : this.onKerb
+        ? KERB_GRIP_FACTOR
+        : 1;
 
     // aero downforce term, shared by traction, braking and cornering grip
     const aero = Math.min(DOWNFORCE * this.vF * this.vF, DOWNFORCE_MAX);
@@ -162,9 +183,19 @@ export class CarSim {
     // steering: kinematic bicycle, limited by the tires' grip budget
     const steerAngle =
       (input.steer * MAX_STEER) / (1 + Math.abs(this.vF) / STEER_FALLOFF);
-    const wanted = (this.vF / WHEELBASE) * Math.tan(steerAngle);
-    // braking trades away a soft share of cornering grip (arcade ABS feel)
-    const aLatMax = gripBudget * (1 - BRAKE_TURN_TRADEOFF * brakeFrac);
+    // weight-transfer feel: trail-braking rotates the car in slightly, power
+    // pushes the nose wide slightly. A small bias on the demanded yaw — still
+    // clamped by grip below, so it can never spin the car.
+    const rotate = 1 + TRAIL_ROTATE * brakeFrac - POWER_PUSH * input.throttle;
+    const wanted = (this.vF / WHEELBASE) * Math.tan(steerAngle) * rotate;
+    // friction circle: braking and power both spend grip that's then
+    // unavailable to corner; kerb/runoff cut grip too. Floored so it never
+    // collapses into an unrecoverable slide.
+    const latFactor = Math.max(
+      LAT_GRIP_FLOOR,
+      1 - BRAKE_TURN_TRADEOFF * brakeFrac - THROTTLE_TURN_TRADEOFF * input.throttle,
+    );
+    const aLatMax = gripBudget * surfGrip * latFactor;
     const yawCap = aLatMax / Math.max(Math.abs(this.vF), 6);
     const yawRate = clamp(wanted, -yawCap, yawCap);
     this.heading += yawRate * dt;
@@ -181,6 +212,12 @@ export class CarSim {
     let gripEff = grip / (1 + Math.abs(this.vL) * 0.18);
     if (Math.abs(input.steer) < 0.05) gripEff *= 1.35;
     this.vL *= Math.exp(-gripEff * dt);
+
+    // kerbs unsettle the car: a small kick that nudges the current slide,
+    // only at speed so it's a rumble, not a launch
+    if (this.onKerb && Math.abs(this.vF) > 8) {
+      this.vL += Math.sign(this.vL || 1) * KERB_KICK * dt;
+    }
 
     // the only speed penalty is genuine tire scrub while actually sliding
     this.vF -= Math.sign(this.vF) * Math.abs(this.vL) * SLIDE_DRAG * dt;
