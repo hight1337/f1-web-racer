@@ -22,6 +22,40 @@ const WIDTH_SCALE = 1.45;
  * scaled real values above, so the track also feels a touch wider.
  */
 const LENGTH_SCALE = 0.7;
+/**
+ * Chicane relief. The source data is sparse, so splining through a tight S
+ * concentrates the whole direction change into a few samples — a radius far
+ * tighter than the real corner. That makes chicanes brutal to drive AND
+ * collapses the inside runoff/wall onto the road (the offset curve folds once
+ * its width exceeds the local radius). relaxTightCorners() opens only the
+ * sharpest corners toward a flowing arc; straights are untouched.
+ */
+/** turn-per-window (rad) at which a corner is considered chicane-tight */
+const CORNER_TURN = 0.18;
+/** how far tight corners are pulled toward a flowing line, 0..1 (0 = off) */
+const CORNER_SMOOTH = 0.35;
+/** moving-average half-window for the relaxed line, in samples (~30m) */
+const CORNER_WINDOW = 10;
+const CORNER_PASSES = 3;
+/**
+ * Track shaping toward better play (grounded in racing-track design practice):
+ *  - widen the narrowest sections to ~4.8 car widths so no part feels cramped;
+ *  - make slow chicanes "uncuttable": a chicane is two corners with a straight
+ *    line through both, and since the paved runoff is drivable you can cheese a
+ *    shallow one by going straight over it. deepenChicanes() pushes the apex
+ *    bulge past (half-width + runoff) so the straight-line shortcut hits the
+ *    wall. Only genuine slow corners are deepened — fast flicks are left alone.
+ */
+/** minimum road half-width, meters (~4.8 car widths full) */
+const MIN_HALF_WIDTH = 6.0;
+/** chicane bulge must clear (half-width + runoff) * this to block a straight cut */
+const CHICANE_CUT_MARGIN = 1.05;
+/** only deepen corners tighter than this curvature (rad/m, ≈ slower than 115 km/h) */
+const CHICANE_MIN_CURV = 0.027;
+/** cap on chicane throw amplification */
+const CHICANE_MAX_FACTOR = 2.5;
+/** S-sequences longer than this (m) are sweepers, not chicanes — left alone */
+const CHICANE_MAX_LEN = 170;
 
 export interface TrackSample {
   x: number;
@@ -100,6 +134,16 @@ export class Track {
         });
       }
     }
+
+    // shape the line for play before deriving tangents/curvature, so both the
+    // physics and the mesh see it: widen the narrowest sections, relax the
+    // tightest kinks, then deepen any shallow slow chicane so it can't be cut
+    for (const p of pts) {
+      p.wn = Math.max(p.wn, MIN_HALF_WIDTH);
+      p.wp = Math.max(p.wp, MIN_HALF_WIDTH);
+    }
+    relaxTightCorners(pts, CORNER_WINDOW, CORNER_SMOOTH, CORNER_PASSES);
+    deepenChicanes(pts);
 
     const m = pts.length;
     let dist = 0;
@@ -243,6 +287,178 @@ export class Track {
     const near = this.nearest(x, z, hint);
     const s = this.samples[near.idx];
     return { x: s.x, z: s.z, heading: this.headingAt(near.idx), idx: near.idx };
+  }
+}
+
+/**
+ * Pull the sharpest corners toward a wide moving-average line. The blend
+ * weight ramps up with the local turn rate, so straights (near-zero turn) stay
+ * put and only chicanes/hairpins ease open. Shape and lap length are preserved
+ * to within a few meters; tight chicanes go from ~11m to ~18-21m radius.
+ */
+function relaxTightCorners(
+  pts: { x: number; z: number; wn: number; wp: number }[],
+  radius: number,
+  strength: number,
+  passes: number,
+): void {
+  if (strength <= 0) return;
+  const m = pts.length;
+  for (let pass = 0; pass < passes; pass++) {
+    // local turn magnitude per point (heading change over a ~4-sample window)
+    const turn = new Array<number>(m);
+    for (let i = 0; i < m; i++) {
+      const a = pts[(i - 2 + m) % m];
+      const b = pts[i];
+      const c = pts[(i + 2) % m];
+      const h1 = Math.atan2(b.x - a.x, b.z - a.z);
+      const h2 = Math.atan2(c.x - b.x, c.z - b.z);
+      turn[i] = Math.abs(wrapAngle(h2 - h1));
+    }
+    // weight saturates where the turn is chicane-tight; smooth it twice so the
+    // blend ramps in and out gradually (no kink at the corner's edges)
+    let w = turn.map((t) => Math.min(1, t / CORNER_TURN));
+    for (let s = 0; s < 2; s++) {
+      const nw = new Array<number>(m);
+      for (let i = 0; i < m; i++) {
+        let sum = 0;
+        for (let k = -6; k <= 6; k++) sum += w[(i + k + m) % m];
+        nw[i] = sum / 13;
+      }
+      w = nw;
+    }
+    // wide moving average of positions, then blend each point toward it
+    const avg = new Array<{ x: number; z: number }>(m);
+    for (let i = 0; i < m; i++) {
+      let sx = 0;
+      let sz = 0;
+      for (let k = -radius; k <= radius; k++) {
+        const p = pts[(i + k + m) % m];
+        sx += p.x;
+        sz += p.z;
+      }
+      avg[i] = { x: sx / (radius * 2 + 1), z: sz / (radius * 2 + 1) };
+    }
+    for (let i = 0; i < m; i++) {
+      const f = w[i] * strength;
+      pts[i].x = pts[i].x * (1 - f) + avg[i].x * f;
+      pts[i].z = pts[i].z * (1 - f) + avg[i].z * f;
+    }
+  }
+}
+
+/** per-point signed curvature (rad/m) from the tangent heading change */
+function curvatures(
+  pts: { x: number; z: number }[],
+): { curv: number[]; sign: number[] } {
+  const m = pts.length;
+  const tx = new Array<number>(m);
+  const tz = new Array<number>(m);
+  for (let i = 0; i < m; i++) {
+    const a = pts[(i - 1 + m) % m];
+    const b = pts[(i + 1) % m];
+    let x = b.x - a.x;
+    let z = b.z - a.z;
+    const l = Math.hypot(x, z) || 1;
+    tx[i] = x / l;
+    tz[i] = z / l;
+  }
+  const curv = new Array<number>(m);
+  const sign = new Array<number>(m);
+  for (let i = 0; i < m; i++) {
+    const a = (i - 2 + m) % m;
+    const b = (i + 2) % m;
+    const dh = wrapAngle(Math.atan2(tx[b], tz[b]) - Math.atan2(tx[a], tz[a]));
+    curv[i] = dh / (SPACING * 4);
+    // deadband so gentle drift isn't treated as a corner
+    sign[i] = Math.abs(dh) < 0.012 ? 0 : Math.sign(dh);
+  }
+  return { curv, sign };
+}
+
+/**
+ * Deepen shallow slow chicanes so they can't be straight-lined. A chicane is a
+ * pair of opposite kinks; if its sideways bulge is smaller than the drivable
+ * corridor (road + paved runoff), a straight line fits through it and you skip
+ * the corner. For each tight enough S-sequence whose bulge falls short, scale
+ * the apex offset (about the entry→exit chord, tapered to the ends) until it
+ * pushes past half-width + runoff. Fast flicks and already-deep corners are
+ * left untouched, so only genuinely cheesable corners change.
+ */
+function deepenChicanes(
+  pts: { x: number; z: number; wn: number; wp: number }[],
+): void {
+  const m = pts.length;
+  const { curv, sign } = curvatures(pts);
+
+  // collect S-runs: a flip of curvature sign within a bounded arc length
+  let i = 0;
+  while (i < m) {
+    if (sign[i] === 0) {
+      i++;
+      continue;
+    }
+    let j = i;
+    let flips = 0;
+    let last = sign[i];
+    let len = 0;
+    while (j < m - 1) {
+      let gap = 0;
+      let k = j + 1;
+      while (k < m && sign[k] === 0 && gap < 10) {
+        gap++;
+        k++;
+      }
+      if (k >= m || sign[k] === 0) break;
+      len += Math.hypot(pts[k].x - pts[j].x, pts[k].z - pts[j].z);
+      if (len > CHICANE_MAX_LEN) break;
+      if (sign[k] !== last) {
+        flips++;
+        last = sign[k];
+      }
+      j = k;
+    }
+
+    if (flips >= 1) {
+      const a = i;
+      const b = j;
+      // entry→exit chord and its normal
+      const A = pts[a];
+      const B = pts[b];
+      let ux = B.x - A.x;
+      let uz = B.z - A.z;
+      const ul = Math.hypot(ux, uz) || 1;
+      ux /= ul;
+      uz /= ul;
+      const nx = -uz;
+      const nz = ux;
+      // bulge off the chord, mean half-width, and tightest curvature in the run
+      let maxBulge = 0;
+      let halfSum = 0;
+      let maxCurv = 0;
+      const perp: number[] = [];
+      for (let q = a; q <= b; q++) {
+        const pp = (pts[q].x - A.x) * nx + (pts[q].z - A.z) * nz;
+        perp.push(pp);
+        if (Math.abs(pp) > maxBulge) maxBulge = Math.abs(pp);
+        halfSum += Math.min(pts[q].wn, pts[q].wp);
+        if (Math.abs(curv[q]) > maxCurv) maxCurv = Math.abs(curv[q]);
+      }
+      const halfW = halfSum / (b - a + 1);
+      const need = (halfW + RUNOFF) * CHICANE_CUT_MARGIN;
+      // only a genuine slow corner that is actually cheesable
+      if (maxCurv >= CHICANE_MIN_CURV && maxBulge >= 0.5 && maxBulge < need) {
+        const factor = Math.min(need / maxBulge, CHICANE_MAX_FACTOR);
+        for (let q = a; q <= b; q++) {
+          const t = (q - a) / (b - a);
+          const win = Math.sin(Math.PI * t); // 0 at the anchors, 1 mid-corner
+          const extra = (factor - 1) * perp[q - a] * win;
+          pts[q].x += nx * extra;
+          pts[q].z += nz * extra;
+        }
+      }
+    }
+    i = j + 1;
   }
 }
 
