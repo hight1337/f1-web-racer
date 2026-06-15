@@ -93,6 +93,26 @@ export class Input {
     return { throttle, brake, steer };
   }
 
+  /**
+   * Throttle for the standing-start rev-match, read even while driving is
+   * disabled (the car is held on the grid). Keyboard is on/off; a gamepad
+   * trigger is analog, so a pad can hold a steady mid-rev where the keyboard
+   * has to feather. Mirrors read()'s trigger self-calibration.
+   */
+  rawThrottle(): number {
+    let t = this.keys.has("KeyW") || this.keys.has("ArrowUp") ? 1 : 0;
+    const pad = this.gamepad();
+    const b = pad?.buttons[7];
+    if (b) {
+      const raw = b.value ?? 0;
+      this.triggerRest[0] = Math.min(this.triggerRest[0], raw);
+      const rest = this.triggerRest[0];
+      const v = (raw - rest - 0.05) / Math.max(0.2, 1 - rest);
+      if (v > 0) t = Math.max(t, Math.min(1, v));
+    }
+    return t;
+  }
+
   private gamepad(): Gamepad | null {
     if (typeof navigator.getGamepads !== "function") return null;
     for (const p of navigator.getGamepads()) {

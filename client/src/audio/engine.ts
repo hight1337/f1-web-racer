@@ -70,10 +70,34 @@ export class EngineAudio {
     const t = this.ctx.currentTime;
     this.osc1.frequency.setTargetAtTime(freq, t, 0.06);
     this.osc2.frequency.setTargetAtTime(freq * 0.5, t, 0.06);
+    // open the lowpass with speed so the engine brightens up — also reasserts
+    // the driving cutoff after the start-line rev (see rev()) opened it wide
+    this.filter.frequency.setTargetAtTime(420 + Math.min(1, v / TOP_SPEED) * 900, t, 0.12);
     const target = this.muted
       ? 0
       : 0.018 + throttle * 0.032 + (v / TOP_SPEED) * 0.008;
     this.gain.gain.setTargetAtTime(target, t, 0.1);
+  }
+
+  /**
+   * Standing-start rev blip while the lights are on. `rev01` is the launch revs
+   * normalised 0..1; pitch and brightness climb with it so feathering the
+   * throttle on the grid snarls and builds, separate from the gear-based
+   * driving sound. Snappier time constants than update() for a responsive blip.
+   */
+  rev(rev01: number, throttle: number) {
+    if (!this.running || !this.ctx) return;
+    const r = Math.max(0, Math.min(1, rev01));
+    const t = this.ctx.currentTime;
+    // idle ~80 Hz rising gently toward ~320 Hz — a soft build, not a scream
+    const freq = 80 + r * 240;
+    this.osc1.frequency.setTargetAtTime(freq, t, 0.06);
+    this.osc2.frequency.setTargetAtTime(freq * 0.5, t, 0.06);
+    // keep the lowpass low so it stays a muffled hum, not a raspy buzz
+    this.filter.frequency.setTargetAtTime(340 + r * 520, t, 0.08);
+    // kept around the driving-engine level so it never dominates
+    const target = this.muted ? 0 : 0.014 + throttle * 0.02 + r * 0.014;
+    this.gain.gain.setTargetAtTime(target, t, 0.08);
   }
 
   toggleMute(): boolean {

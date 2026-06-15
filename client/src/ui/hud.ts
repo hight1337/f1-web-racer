@@ -1,4 +1,5 @@
-﻿import { TOP_SPEED } from "../game/physics";
+﻿import { GREEN_HI, GREEN_LO, PERFECT_HI, PERFECT_LO } from "../game/launch";
+import { TOP_SPEED } from "../game/physics";
 import { Track } from "../game/track";
 import { formatTime } from "../game/utils";
 
@@ -50,6 +51,8 @@ export class Hud {
   private elBest = document.getElementById("time-best")!;
   private elCenter = document.getElementById("hud-center")!;
   private elWrong = document.getElementById("hud-wrongway")!;
+  /** standing-start rev for the launch dial; null = normal speed gauge */
+  private launchRpm: number | null = null;
   private elFinishCount = document.getElementById("hud-finish-count")!;
   private map = document.getElementById("minimap") as HTMLCanvasElement;
   private mapCtx = this.map.getContext("2d")!;
@@ -156,6 +159,11 @@ export class Hud {
       `<span class="prep-hint">watch the lights</span>`;
   }
 
+  /** drive the tach as a standing-start launch dial; null = normal gauge */
+  setLaunchRev(rpm: number | null) {
+    this.launchRpm = rpm;
+  }
+
   // ---- speedometer gauge ---------------------------------------------------
 
   private drawSpeedo(kmhSigned: number) {
@@ -170,18 +178,27 @@ export class Hud {
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(this.dialFace, 0, 0);
 
-    // fake-gearbox rpm, matching the audio model
     const ms = Math.abs(kmhSigned) / 3.6;
     const gearLen = TOP_SPEED / GEARS;
-    const frac = (ms % gearLen) / gearLen;
-    const rpm =
-      ms < 0.6 ? IDLE_RPM : Math.min(DIAL_MAX, 5 + frac * (SHIFT_RPM - 5));
+    let rpm: number;
+    let needleColor = "#ff2a20";
+    if (this.launchRpm !== null) {
+      // launch mode: needle is the live rev, with the target band overlaid
+      rpm = Math.min(DIAL_MAX, this.launchRpm);
+      this.drawLaunchBand(ctx, cx, cy, R);
+      needleColor =
+        rpm > GREEN_HI ? "#ff2a20" : rpm >= GREEN_LO ? "#21d448" : "#ffffff";
+    } else {
+      // fake-gearbox rpm, matching the audio model
+      const frac = (ms % gearLen) / gearLen;
+      rpm = ms < 0.6 ? IDLE_RPM : Math.min(DIAL_MAX, 5 + frac * (SHIFT_RPM - 5));
+    }
     const ang = DIAL_START + (rpm / DIAL_MAX) * DIAL_SWEEP;
 
     // needle with a soft glow
     ctx.shadowColor = "rgba(225,6,0,0.8)";
     ctx.shadowBlur = 7;
-    ctx.strokeStyle = "#ff2a20";
+    ctx.strokeStyle = needleColor;
     ctx.lineWidth = 3;
     ctx.lineCap = "round";
     ctx.beginPath();
@@ -217,6 +234,30 @@ export class Hud {
     ctx.fillStyle = "#9b9ba6";
     ctx.font = "700 9px 'Chakra Petch','Segoe UI',sans-serif";
     ctx.fillText("KM/H", cx, H - 5);
+  }
+
+  /** the launch target arc on the tach: green window, brighter perfect core */
+  private drawLaunchBand(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    R: number,
+  ) {
+    const arc = (lo: number, hi: number, color: string, width: number) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.arc(
+        cx,
+        cy,
+        R,
+        DIAL_START + (lo / DIAL_MAX) * DIAL_SWEEP,
+        DIAL_START + (hi / DIAL_MAX) * DIAL_SWEEP,
+      );
+      ctx.stroke();
+    };
+    arc(GREEN_LO, GREEN_HI, "rgba(33,212,72,0.45)", 5);
+    arc(PERFECT_LO, PERFECT_HI, "#21d448", 5);
   }
 
   private drawMap(cars: HudCar[]) {

@@ -22,6 +22,15 @@ const TRACTION_DOWNFORCE = 0.45; // share of aero grip usable for traction
 const BRAKE_TURN_TRADEOFF = 0.3; // full brake keeps 70% of turning grip
 const REVERSE_SPEED = 14;
 const REVERSE_ACCEL = 9;
+// --- standing-start launch boost -------------------------------------------
+// A skill reward layered on the off-the-line traction limit (see launch.ts for
+// the rev-match mechanic that sets the quality). Deliberately small: it only
+// touches launch traction, decays away over a couple of seconds and is gone
+// well before racing speed — a slight edge off the grid, never a free pass.
+const LAUNCH_WINDOW = 2.0; // s the boost decays across
+const LAUNCH_BOOST = 0.15; // peak extra launch traction at a perfect rev (+15%)
+const LAUNCH_SPIN_PENALTY = 0.12; // peak traction lost to wheelspin on over-rev
+const LAUNCH_SPEED_CAP = 28; // m/s (~100 km/h) — above this the launch is over
 const WHEELBASE = 3.1;
 const MAX_STEER = 0.45; // rad, low speed
 const STEER_FALLOFF = 24; // m/s; higher = livelier steering at speed
@@ -131,8 +140,28 @@ export class CarSim {
   surface: Surface = "tarmac";
   /** impact speed of a wall hit this step (0 = none), for audio/fx */
   wallHit = 0;
+  /** true while an over-rev launch is spinning the tyres, for smoke fx */
+  launchSpin = false;
+  /** seconds left in the launch-boost window (0 = inactive) */
+  private launchTimer = 0;
+  /** traction multiplier for the launch window (>1 boost, <1 penalty) */
+  private launchMul = 1;
 
   constructor(private track: Track) {}
+
+  /**
+   * Arm the standing-start launch boost from a rev-match quality in [-1, 1]
+   * (see launch.ts). Positive rewards a green-band launch; negative is the
+   * over-rev wheelspin penalty; zero is neutral (no change vs. a plain start).
+   */
+  triggerLaunch(quality: number) {
+    this.launchMul =
+      quality >= 0
+        ? 1 + quality * LAUNCH_BOOST
+        : 1 + quality * LAUNCH_SPIN_PENALTY;
+    this.launchTimer = LAUNCH_WINDOW;
+    this.launchSpin = quality < 0;
+  }
 
   setPose(x: number, z: number, heading: number) {
     this.x = x;
@@ -176,6 +205,10 @@ export class CarSim {
 
   step(dt: number, input: CarInput) {
     this.wallHit = 0;
+    if (this.launchTimer > 0) {
+      this.launchTimer = Math.max(0, this.launchTimer - dt);
+      if (this.launchTimer === 0) this.launchSpin = false;
+    }
     // surface was resolved at the end of the previous step (1/60s stale)
     const sp = SURFACE[this.surface];
     const surfThrottle = sp.power;
@@ -196,7 +229,12 @@ export class CarSim {
       } else {
         // traction-limited off the line, power-limited once rolling
         const traction = TRACTION_BASE + aero * TRACTION_DOWNFORCE;
-        const a = Math.min(POWER_ACCEL / Math.max(this.vF, 8), traction);
+        let a = Math.min(POWER_ACCEL / Math.max(this.vF, 8), traction);
+        // standing-start launch boost: trims with the window and only off the
+        // line, so it shapes the launch and never the rest of the lap
+        if (this.launchTimer > 0 && this.vF < LAUNCH_SPEED_CAP) {
+          a *= 1 + (this.launchMul - 1) * (this.launchTimer / LAUNCH_WINDOW);
+        }
         this.vF += a * surfThrottle * input.throttle * dt;
       }
     }

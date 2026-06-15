@@ -14,6 +14,7 @@ import { buildCarVisual, CarVisual, CAR_VISUAL_SCALE } from "./carMesh";
 import { TireSmoke } from "./effects";
 import { ChaseCamera } from "./camera";
 import { Input } from "./input";
+import { REV_CEIL, REV_IDLE, launchQuality, stepRev } from "./launch";
 import { CarSim } from "./physics";
 import { RaceTracker } from "./raceTracker";
 import { RacingLine } from "./racingLine";
@@ -182,6 +183,12 @@ export class Game {
   private lightsMs = 0;
   /** practice schedules its own randomized lights-out; online waits for "go" */
   private localGoAt: number | null = null;
+  /** standing-start rev-match: live revs while the lights are on, x1000 */
+  private revRpm = REV_IDLE;
+  /** true once the lights are on and revving is live */
+  private revActive = false;
+  /** throttle held this frame for the rev (also drives the standstill audio) */
+  private revThrottle = 0;
 
   /**
    * Start sequence: a prep window (big on-screen count so everyone settles
@@ -192,6 +199,14 @@ export class Game {
     this.countdownT0 = performance.now();
     this.prepMs = prepMs;
     this.lightsMs = lightsMs;
+    // clear any launch dial/flash left over from a previous session's race
+    this.revRpm = REV_IDLE;
+    this.revActive = false;
+    this.cfg.hud.setLaunchRev(null);
+    // bring the engine up on the grid so it idles and can be revved on the
+    // lights — reaching a race is always a click (menu/lobby), so the audio
+    // context is allowed to resume here; the keydown kickstart is the fallback
+    this.audio.start();
     if (localGo) {
       const hold =
         GO_HOLD_MIN_MS + Math.random() * (GO_HOLD_MAX_MS - GO_HOLD_MIN_MS);
@@ -199,13 +214,16 @@ export class Game {
     }
   }
 
-  private updateCountdown(t: number) {
+  private updateCountdown(t: number, dt: number) {
     if (this.countdownT0 === null || this.started) return;
     const elapsed = t - this.countdownT0;
     if (elapsed < this.prepMs) {
       const secs = Math.ceil((this.prepMs - elapsed) / 1000);
       this.cfg.hud.prepBanner(secs);
       this.trackVis.setStartLights(0, false);
+      this.revActive = false;
+      this.revRpm = REV_IDLE;
+      this.revThrottle = 0;
     } else {
       this.cfg.hud.centerText("");
       const lit = Math.min(
@@ -213,6 +231,11 @@ export class Game {
         Math.ceil(((elapsed - this.prepMs) / this.lightsMs) * 5),
       );
       this.trackVis.setStartLights(lit, false);
+      // lights are on: build revs and show the launch band on the tach
+      this.revActive = true;
+      this.revThrottle = this.input.rawThrottle();
+      this.revRpm = stepRev(this.revRpm, this.revThrottle, dt);
+      this.cfg.hud.setLaunchRev(this.revRpm);
     }
     if (this.localGoAt !== null && t >= this.localGoAt) this.go();
   }
@@ -223,6 +246,13 @@ export class Game {
     this.localGoAt = null;
     this.started = true;
     this.input.enabled = true;
+
+    // lights-out: grade the rev-match and arm the launch boost
+    const quality = this.revActive ? launchQuality(this.revRpm) : 0;
+    this.sim.triggerLaunch(quality);
+    this.revActive = false;
+    this.cfg.hud.setLaunchRev(null);
+
     this.trackVis.setStartLights(5, true);
     this.tracker.go(performance.now(), this.sim.trackIdx, this.sim.progress);
     this.cfg.hud.centerText("GO!", "#21d448");
@@ -364,6 +394,11 @@ export class Game {
     if (input.throttle > 0.6 && speed > 0.5 && speed < 18 && !this.sim.onRunoff) {
       intensity = Math.max(intensity, 0.9 * (1 - speed / 18)); // launch wheelspin
     }
+    // an over-rev launch spins the rears: thick smoke across the whole launch
+    const wheelspin = this.sim.launchSpin && speed < 28 && !this.sim.onRunoff;
+    if (wheelspin) {
+      intensity = Math.max(intensity, 1 - speed / 30);
+    }
     if (input.brake > 0.6 && speed > 22) {
       intensity = Math.max(intensity, 0.55); // braking lockup
     }
@@ -377,7 +412,9 @@ export class Game {
       dust = this.sim.surface === "gravel" ? 0xb39b6e : 0x7c9450;
     }
     if (intensity > 0.12) {
-      // emit at both rear wheel contact patches
+      // emit at both rear wheel contact patches; wheelspin pours smoke at the
+      // full spawn rate (other sources stay at the lighter half rate)
+      const emitStrength = wheelspin ? intensity : intensity * 0.5;
       const fx = Math.sin(this.sim.heading);
       const fz = Math.cos(this.sim.heading);
       const back = 1.45 * CAR_VISUAL_SCALE;
@@ -386,7 +423,7 @@ export class Game {
         this.smoke.emit(
           this.sim.x - fx * back + fz * side * half,
           this.sim.z - fz * back - fx * side * half,
-          intensity * 0.5,
+          emitStrength,
           STEP,
           dust,
         );
@@ -402,7 +439,7 @@ export class Game {
   }
 
   private render(dt: number, t: number) {
-    this.updateCountdown(t);
+    this.updateCountdown(t, dt);
 
     // local car visuals
     this.selfVis.group.position.set(this.sim.x, 0, this.sim.z);
@@ -419,7 +456,14 @@ export class Game {
     for (const rc of this.remotes.values()) rc.update(t, dt);
 
     this.cam.update(dt, this.sim.x, this.sim.z, this.sim.heading, Math.abs(this.sim.vF));
-    this.audio.update(this.sim.vF, this.input.enabled ? this.input.read(0).throttle : 0);
+    if (this.revActive && !this.started) {
+      // standstill blip: pitch/brightness track the revs as the needle climbs
+      // toward the launch band, volume tracks the throttle
+      const rev01 = (this.revRpm - REV_IDLE) / (REV_CEIL - REV_IDLE);
+      this.audio.rev(rev01, this.revThrottle);
+    } else {
+      this.audio.update(this.sim.vF, this.input.enabled ? this.input.read(0).throttle : 0);
+    }
 
     // live position among all cars (race distance from the start line)
     const myProg = this.tracker.raceDist;
@@ -478,6 +522,7 @@ export class Game {
     this.cfg.hud.setVisible(false);
     this.cfg.hud.centerText("");
     this.cfg.hud.setFinishCountdown(null);
+    this.cfg.hud.setLaunchRev(null);
     // drop the devtools handle so the disposed scene can be collected
     const w = window as unknown as Record<string, unknown>;
     if ((w.__game as { sim?: unknown } | undefined)?.sim === this.sim) {
