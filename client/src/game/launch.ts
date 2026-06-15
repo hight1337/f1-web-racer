@@ -22,10 +22,12 @@ export const PERFECT_LO = 8.9;
 export const PERFECT_HI = 9.8;
 export const GREEN_HI = 10.3;
 
-// how fast the revs chase their target (1/s); they fall a touch quicker than
-// they rise, so a blip-and-hold settles rather than overshooting forever
+// how fast the revs chase their target (1/s). The fall is deliberately gentle
+// — slower than the rise near the launch band — so releasing the throttle lets
+// the needle drift down rather than drop, making the green easy to hover by
+// tapping on a keyboard or touch screen (which only give on/off throttle).
 const RISE_K = 2.3;
-const FALL_K = 3.6;
+const FALL_K = 1.2;
 
 /** advance the rev needle one frame toward the throttle-driven target */
 export function stepRev(rpm: number, throttle: number, dt: number): number {
