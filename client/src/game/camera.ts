@@ -1,6 +1,9 @@
 import * as THREE from "three";
 import { damp, wrapAngle } from "./utils";
 
+/** max orbit yaw (rad) at full right-stick / mouse deflection — nearly to the front */
+const LOOK_YAW = 2.6;
+
 /**
  * Chase camera rigidly attached to the car along its axis — a positional
  * lerp would lag behind a 300 km/h car and make it drift up the frame, so
@@ -13,6 +16,9 @@ export class ChaseCamera {
   private smoothedY: number | null = null;
   /** look-target height, low-passed — the ahead sample steps per sample cross */
   private smoothedLookY: number | null = null;
+  /** smoothed free-look orbit offsets (right stick / RMB drag) */
+  private sLookYaw = 0;
+  private sLookPitch = 0;
 
   constructor() {
     this.camera = new THREE.PerspectiveCamera(
@@ -51,6 +57,8 @@ export class ChaseCamera {
     groundY = 0,
     aheadY = 0,
     ceilingY = Infinity,
+    lookYaw = 0,
+    lookPitch = 0,
   ) {
     if (this.smoothedHeading === null) this.smoothedHeading = heading;
     this.smoothedHeading +=
@@ -79,7 +87,33 @@ export class ChaseCamera {
 
     const fx = Math.sin(this.smoothedHeading);
     const fz = Math.cos(this.smoothedHeading);
-    this.camera.position.set(x - fx * dist, this.smoothedY, z - fz * dist);
-    this.camera.lookAt(x + fx * ahead, this.smoothedLookY, z + fz * ahead);
+    // default chase pose
+    let camX = x - fx * dist;
+    let camY = this.smoothedY;
+    let camZ = z - fz * dist;
+    let tgtX = x + fx * ahead;
+    let tgtY = this.smoothedLookY;
+    let tgtZ = z + fz * ahead;
+
+    // free-look: orbit the camera around the car, blended in by how far the
+    // stick/mouse is pushed so it eases back to the chase view on release
+    this.sLookYaw += (lookYaw - this.sLookYaw) * damp(10, dt);
+    this.sLookPitch += (lookPitch - this.sLookPitch) * damp(10, dt);
+    const mag = Math.min(1, Math.hypot(this.sLookYaw, this.sLookPitch) * 1.3);
+    if (mag > 0.002) {
+      const az = this.smoothedHeading + Math.PI + this.sLookYaw * LOOK_YAW;
+      const el = Math.max(-0.1, Math.min(1.2, 0.32 + this.sLookPitch * 0.9));
+      const od = 7.6;
+      const horiz = Math.cos(el) * od;
+      const carY = groundY + 1.1;
+      camX += (x + Math.sin(az) * horiz - camX) * mag;
+      camY += (carY + Math.sin(el) * od - camY) * mag;
+      camZ += (z + Math.cos(az) * horiz - camZ) * mag;
+      tgtX += (x - tgtX) * mag;
+      tgtY += (carY - tgtY) * mag;
+      tgtZ += (z - tgtZ) * mag;
+    }
+    this.camera.position.set(camX, camY, camZ);
+    this.camera.lookAt(tgtX, tgtY, tgtZ);
   }
 }

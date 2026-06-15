@@ -1,11 +1,13 @@
 import * as THREE from "three";
 import {
-  CAR_COLORS,
   LIGHTS_MS,
   PREP_MS,
   type ResultEntry,
   type RoomInfo,
 } from "@f1web/shared";
+
+/** default practice car wears a Red Bull–style navy livery */
+const RED_BULL_NAVY = "#16235f";
 import { Game } from "./game/game";
 import { NetClient } from "./net/client";
 import { Hud } from "./ui/hud";
@@ -97,7 +99,7 @@ function startPractice(trackId: string, laps: number) {
   endGame();
   screens.hideAll();
   const name = localStorage.getItem("f1web.name")?.trim() || "Driver";
-  const self = { id: "self", name, color: CAR_COLORS[0] };
+  const self = { id: "self", name, color: RED_BULL_NAVY };
   game = new Game({
     renderer,
     hud,

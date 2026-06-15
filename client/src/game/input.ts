@@ -18,6 +18,10 @@ export class Input {
   /** on-screen touch controls, if any (null on desktop) */
   private touch: TouchState | null = null;
   enabled = true;
+  // free-look orbit (right gamepad stick / right-mouse drag) — not steering
+  private lookActive = false;
+  private lookX = 0;
+  private lookY = 0;
 
   private onDown = (e: KeyboardEvent) => {
     if (e.repeat) return;
@@ -31,18 +35,49 @@ export class Input {
     }
   };
   private onUp = (e: KeyboardEvent) => this.keys.delete(e.code);
-  private onBlur = () => this.keys.clear();
+  private onBlur = () => {
+    this.keys.clear();
+    this.lookActive = false;
+  };
+
+  // right-mouse drag = free-look; pointer position relative to screen centre
+  // drives the orbit (released → eases back to the chase view)
+  private onPointerDown = (e: PointerEvent) => {
+    if (e.button === 2) {
+      this.lookActive = true;
+      this.setLook(e);
+    }
+  };
+  private onPointerMove = (e: PointerEvent) => {
+    if (this.lookActive) this.setLook(e);
+  };
+  private onPointerUp = (e: PointerEvent) => {
+    if (e.button === 2) this.lookActive = false;
+  };
+  private onContext = (e: Event) => e.preventDefault();
+  private setLook(e: PointerEvent) {
+    this.lookX = (e.clientX / window.innerWidth) * 2 - 1;
+    this.lookY = (e.clientY / window.innerHeight) * 2 - 1;
+  }
 
   attach() {
     window.addEventListener("keydown", this.onDown);
     window.addEventListener("keyup", this.onUp);
     window.addEventListener("blur", this.onBlur);
+    window.addEventListener("pointerdown", this.onPointerDown);
+    window.addEventListener("pointermove", this.onPointerMove);
+    window.addEventListener("pointerup", this.onPointerUp);
+    window.addEventListener("contextmenu", this.onContext);
   }
 
   detach() {
     window.removeEventListener("keydown", this.onDown);
     window.removeEventListener("keyup", this.onUp);
     window.removeEventListener("blur", this.onBlur);
+    window.removeEventListener("pointerdown", this.onPointerDown);
+    window.removeEventListener("pointermove", this.onPointerMove);
+    window.removeEventListener("pointerup", this.onPointerUp);
+    window.removeEventListener("contextmenu", this.onContext);
     this.keys.clear();
     this.handlers.clear();
   }
@@ -126,6 +161,26 @@ export class Input {
       if (v > 0) t = Math.max(t, Math.min(1, v));
     }
     return t;
+  }
+
+  /**
+   * Free-look orbit input (NOT steering): right gamepad stick, or right-mouse
+   * drag on desktop. yaw/pitch in [-1, 1]; (0, 0) = look straight back (chase).
+   */
+  readLook(): { yaw: number; pitch: number } {
+    if (this.lookActive) {
+      const c = (n: number) => (n < -1 ? -1 : n > 1 ? 1 : n);
+      return { yaw: c(this.lookX), pitch: c(-this.lookY) };
+    }
+    const pad = this.gamepad();
+    if (pad) {
+      const rx = pad.axes[2] ?? 0;
+      const ry = pad.axes[3] ?? 0;
+      if (Math.abs(rx) > STICK_DEADZONE || Math.abs(ry) > STICK_DEADZONE) {
+        return { yaw: rx, pitch: -ry };
+      }
+    }
+    return { yaw: 0, pitch: 0 };
   }
 
   private gamepad(): Gamepad | null {

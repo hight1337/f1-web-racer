@@ -517,6 +517,7 @@ export class Game {
         this.sim.groundY,
       ),
     );
+    const look = this.input.readLook();
     this.cam.update(
       dt,
       this.sim.x,
@@ -526,6 +527,8 @@ export class Game {
       this.sim.groundY,
       aheadY,
       ceiling,
+      look.yaw,
+      look.pitch,
     );
     if (this.revActive && !this.started) {
       // standstill blip: pitch/brightness track the revs as the needle climbs
