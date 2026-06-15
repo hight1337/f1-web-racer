@@ -18,6 +18,13 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
+// soft sun shadows for all trackside objects (the shadow camera follows the
+// car each frame — see scene.updateShadow / game.render). PCF-soft, not VSM:
+// VSM's variance blur smears a big ground-level occluder (the car) into an
+// oversized dark halo. PCF's penumbra is bounded to its blur radius, so edges
+// go soft without the shadow ballooning. Softness = shadow.radius in scene.ts.
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const hud = new Hud();
 const screens = new Screens();

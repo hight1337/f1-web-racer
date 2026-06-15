@@ -464,6 +464,10 @@ export class Game {
   private render(dt: number, t: number) {
     this.updateCountdown(t, dt);
 
+    // keep the sun's shadow frustum centred on the car so trackside shadows
+    // stay crisp around the action (the light direction itself never changes)
+    this.world.updateShadow(this.sim.x, this.sim.groundY, this.sim.z);
+
     // local car visuals: ride the road height and pitch to the slope
     this.selfVis.group.position.set(this.sim.x, this.sim.groundY, this.sim.z);
     this.selfVis.group.rotation.y = this.sim.heading;

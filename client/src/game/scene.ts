@@ -3,8 +3,44 @@ import { APRON_W, RUNOFF, Track } from "./track";
 
 export interface World {
   scene: THREE.Scene;
+  /**
+   * Re-aim the sun's shadow camera at a world point (the local car). The light
+   * DIRECTION is constant, so scene shading never changes — only the tight
+   * shadow frustum slides to keep crisp shadows around the action. Called every
+   * frame from the render loop.
+   */
+  updateShadow: (x: number, y: number, z: number) => void;
   dispose: () => void;
 }
+
+// The sun is a parallel light, so shading depends only on its DIRECTION, never
+// its position. We keep the original look direction and just park the light a
+// fixed distance up-sun of whatever point we want shadowed.
+const SUN_DIR = new THREE.Vector3(300, 500, 200).normalize();
+const SUN_DIST = 320;
+// The blocky "rectangular" shadow edges are texel aliasing, and the only real
+// fix is shrinking WORLD-UNITS-PER-TEXEL = (2*SHADOW_HALF) / SHADOW_MAP. No blur
+// hides blocks that big; a blur of a coarse map is just a blurry staircase. So
+// the two knobs move together: a tight, car-following frustum AND a high-res
+// map. Target ≈ 0.02 m/texel (three.js manual's guidance for close shadows).
+//   2*50 / 4096 ≈ 0.024 m/texel  — vs the old 2*70/2048 ≈ 0.068 (≈2.8× blockier)
+// Tight frustum = crisp shadows on/around the car (where the chase-cam looks);
+// it follows the car each frame so distant scenery falls outside it (fogged
+// anyway). 4k is a bigger shadow pass — drop SHADOW_MAP to 2048 (≈0.049 m/texel)
+// on weak/mobile GPUs if the cost bites.
+const SHADOW_HALF = 50;
+const SHADOW_MAP = 4096;
+// Shadow-camera basis, matching how three.js orients the light's OrthographicCamera
+// (local +Z = direction back toward the light = SUN_DIR; world-up as the roll
+// reference). The frustum size is FIXED, so this basis never rotates — the
+// precondition that makes texel-snapping able to stabilise the shadows.
+const SHADOW_Z = SUN_DIR.clone();
+const SHADOW_X = new THREE.Vector3()
+  .crossVectors(new THREE.Vector3(0, 1, 0), SHADOW_Z)
+  .normalize();
+const SHADOW_Y = new THREE.Vector3()
+  .crossVectors(SHADOW_Z, SHADOW_X)
+  .normalize();
 
 /** sky, lights, ground, trees, grandstands and banners around a track */
 export function buildWorld(track: Track): World {
@@ -15,8 +51,59 @@ export function buildWorld(track: Track): World {
   const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x3e5f33, 0.9);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff3d6, 1.5);
-  sun.position.set(300, 500, 200);
+  sun.position.copy(SUN_DIR).multiplyScalar(SUN_DIST);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
+  const shadowCam = sun.shadow.camera as THREE.OrthographicCamera;
+  // Snug the depth range tightly around the casters (everything sits within
+  // ±SHADOW_HALF of the car, at ~SUN_DIST from the light). A tight near/far
+  // maximises depth precision, which lets the bias stay small so the car's
+  // shadow stays welded to its tyres — the old 10..640 range was wasteful.
+  shadowCam.near = SUN_DIST - SHADOW_HALF - 60;
+  shadowCam.far = SUN_DIST + SHADOW_HALF + 90;
+  shadowCam.left = -SHADOW_HALF;
+  shadowCam.right = SHADOW_HALF;
+  shadowCam.top = SHADOW_HALF;
+  shadowCam.bottom = -SHADOW_HALF;
+  // With the texels now fine, PCF only has to soften the EDGE. radius spreads
+  // the existing taps into a small bounded penumbra (~radius*texel ≈ 10 cm) —
+  // soft, but it can't balloon like VSM did. Bounded penumbra + fine texels =
+  // soft AND clean.
+  sun.shadow.radius = 4;
+  // small negative depth bias kills acne on the near-flat road/grass; a light
+  // normal-offset cleans the car's curved bodywork. Both kept low — the tight
+  // frustum gives plenty of depth precision, and a low normalBias keeps the
+  // car's shadow welded to its tyres instead of peter-panning off the ground.
+  sun.shadow.bias = -0.0003;
+  sun.shadow.normalBias = 0.3;
   scene.add(sun);
+  scene.add(sun.target); // a DirectionalLight only aims at a target in the graph
+
+  // Snap the frustum centre to whole shadow-map texels so the projected shadows
+  // don't crawl/shimmer as the light slides with the car. The snap MUST happen
+  // in the light's view plane (along its X/Y axes), not world X/Z — which texel
+  // a fragment samples is decided by the light's projection, so a world-space
+  // round leaves sub-texel drift the shadows still swim on. We decompose the
+  // target onto the shadow basis, round the in-plane components, keep the depth
+  // component, then rebuild the world position.
+  const texel = (SHADOW_HALF * 2) / SHADOW_MAP;
+  const updateShadow = (x: number, y: number, z: number) => {
+    const dx = x * SHADOW_X.x + y * SHADOW_X.y + z * SHADOW_X.z; // along light X
+    const dy = x * SHADOW_Y.x + y * SHADOW_Y.y + z * SHADOW_Y.z; // along light Y
+    const dz = x * SHADOW_Z.x + y * SHADOW_Z.y + z * SHADOW_Z.z; // depth (kept)
+    const sx = Math.round(dx / texel) * texel;
+    const sy = Math.round(dy / texel) * texel;
+    const tx = SHADOW_X.x * sx + SHADOW_Y.x * sy + SHADOW_Z.x * dz;
+    const ty = SHADOW_X.y * sx + SHADOW_Y.y * sy + SHADOW_Z.y * dz;
+    const tz = SHADOW_X.z * sx + SHADOW_Y.z * sy + SHADOW_Z.z * dz;
+    sun.target.position.set(tx, ty, tz);
+    sun.position.set(
+      tx + SUN_DIR.x * SUN_DIST,
+      ty + SUN_DIR.y * SUN_DIST,
+      tz + SUN_DIR.z * SUN_DIST,
+    );
+    sun.target.updateMatrixWorld();
+  };
 
   const disposables: { dispose(): void }[] = [];
   const rand = makeRandom(424243);
@@ -31,6 +118,7 @@ export function buildWorld(track: Track): World {
 
   return {
     scene,
+    updateShadow,
     dispose: () => {
       disposables.forEach((d) => d.dispose());
     },
@@ -142,6 +230,7 @@ function buildGround(track: Track, disposables: { dispose(): void }[]) {
   const ground = new THREE.Mesh(geo, mat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = track.minY - 1; // base floor beneath the apron
+  ground.receiveShadow = true;
   return ground;
 }
 
@@ -257,7 +346,9 @@ function buildApron(track: Track, disposables: { dispose(): void }[]) {
     side: THREE.DoubleSide,
   });
   disposables.push(geo, mat);
-  return new THREE.Mesh(geo, mat);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true; // grass apron catches the scenery's shadows
+  return mesh;
 }
 
 /** low-poly trees scattered outside the walls, deterministic placement */
@@ -295,6 +386,10 @@ function buildTrees(
   const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, spots.length);
   const crowns = new THREE.InstancedMesh(crownGeo, crownMat, spots.length);
   const crowns2 = new THREE.InstancedMesh(crown2Geo, crown2Mat, spots.length);
+  for (const im of [trunks, crowns, crowns2]) {
+    im.castShadow = true;
+    im.receiveShadow = true;
+  }
   const mat4 = new THREE.Matrix4();
   spots.forEach((t, i) => {
     mat4.makeScale(t.s, t.s, t.s);
@@ -495,6 +590,13 @@ function buildGrandstands(
       const sz = p.z + p.nz * side * d;
       stand.position.set(sx, track.groundHeightAt(sx, sz), sz);
       stand.rotation.y = Math.atan2(p.nx * side, p.nz * side) + Math.PI;
+      stand.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+        }
+      });
       group.add(stand);
     }
   };
@@ -624,40 +726,78 @@ function buildBanners(
     return mat;
   });
 
-  const Wb = 4.0; // board width
-  const geo = new THREE.BoxGeometry(Wb, 1.0, 0.1);
+  const avg = track.length / m; // metres per sample (~SPACING, tighter in bends)
+  // ONE board occupies `step` whole samples. Deriving the board WIDTH from the
+  // resulting slot (rather than fixing width and rounding the step) is what
+  // guarantees boards never overlap: round() on a fixed 4m width gave a step of
+  // 1 sample (~3m) on the ~3m sample grid, so every 4m board buried ~1m of its
+  // neighbour — the boards-clipping-through-each-other seen all along the
+  // straights. width = slot − gap can never exceed the slot, whatever the track.
+  const SLOT_M = 5.0; // target metres per board
+  const GAP = 0.4; // sliver between neighbours
+  const step = Math.max(1, Math.round(SLOT_M / avg));
+  const slotM = step * avg;
+  const Wb = Math.max(2, slotM - GAP); // board width fills the slot, minus a gap
+  const Hb = Wb / 4; // keep the 4:1 artwork aspect so logos aren't stretched
+  const geo = new THREE.BoxGeometry(Wb, Hb, 0.1);
   disposables.push(geo);
-
-  const avg = track.length / m;
-  const step = Math.max(1, Math.round((Wb + 0.12) / avg)); // samples per board
   let pick = 0;
 
   const placeBoard = (i: number, side: number) => {
-    const p = s[i % m];
+    const p = s[((i % m) + m) % m];
     // sit just in front of the barrier (track side), readable face inward
     const w = (side === 1 ? p.wn : p.wp) + RUNOFF - 0.06;
     const board = new THREE.Mesh(geo, mats[pick++ % mats.length]);
-    board.position.set(p.x + p.nx * side * w, p.y + 0.62, p.z + p.nz * side * w);
+    board.position.set(
+      p.x + p.nx * side * w,
+      p.y + 0.12 + Hb / 2, // base just above the road, like the old boards
+      p.z + p.nz * side * w,
+    );
     board.rotation.y = Math.atan2(-side * p.nx, -side * p.nz);
+    board.castShadow = true;
     group.add(board);
   };
 
-  // walk each side, filling straight stretches with runs of 4–8 boards
+  // a sample takes a board only on a near-straight, non-crossover stretch
+  const open = (i: number) => {
+    const w = ((i % m) + m) % m;
+    return Math.abs(s[w].curv) <= 0.005 && !track.overlap[w];
+  };
+
   for (const side of [1, -1]) {
-    let i = 0;
-    while (i < m) {
-      let run = 0;
-      while (run < 8) {
-        const j = (i + run * step) % m;
-        if (Math.abs(s[j].curv) > 0.005 || track.overlap[j]) break;
-        run++;
+    // Anchor the scan at a CORNER, not sample 0. Sample 0 sits mid-way along
+    // the start/finish straight; starting there split that straight into a head
+    // run (forward from 0) and a tail run (wrapping back past m−1 into 0), and
+    // BOTH filled the same stretch — the stack of boards clipping into each
+    // other right on the start/finish line. From a corner, every straight (that
+    // one included) is a single uninterrupted run and is filled exactly once.
+    let start = 0;
+    while (start < m && open(start)) start++;
+    if (start >= m) start = 0; // no corner at all (degenerate) — anchor anywhere
+
+    let off = 0;
+    while (off < m) {
+      if (!open(start + off)) {
+        off++;
+        continue;
       }
-      if (run >= 4) {
-        for (let k = 0; k < run; k++) placeBoard(i + k * step, side);
-        i += run * step + step * 2; // small gap before the next section
-      } else {
-        i += 1;
+      // length of this straight in samples — bounded by `m`, so it can never
+      // wrap back across the `start` corner onto an already-filled run
+      let len = 1;
+      while (off + len < m && open(start + off + len)) len++;
+      // only bother with runs long enough to read as a sponsor section
+      if (len >= step * 4) {
+        // half a slot of inset at each end so a board never kisses the corner;
+        // a one-board breather after every 8 keeps the sectioned look
+        let local = Math.floor(step / 2);
+        let n = 0;
+        while (local + Math.floor(step / 2) < len) {
+          placeBoard(start + off + local, side);
+          local += step;
+          if (++n % 8 === 0) local += step;
+        }
       }
+      off += len;
     }
   }
   return group;

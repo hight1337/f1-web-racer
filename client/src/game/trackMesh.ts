@@ -13,17 +13,34 @@ export function buildTrackVisual(track: Track): TrackVisual {
   const group = new THREE.Group();
   const disposables: { dispose(): void }[] = [];
 
-  group.add(buildVerge(track, disposables));
-  group.add(buildRoad(track, disposables));
-  group.add(buildBridges(track, disposables));
+  // big near-flat surfaces RECEIVE the sun's shadows; the upright structures
+  // (walls, gantry, bridges, marker boards) CAST them. Flat ground decals (edge
+  // lines, start line, grid boxes) are left out — a shadow on a painted line
+  // adds nothing and only risks z-fighting with the road beneath it.
+  const verge = buildVerge(track, disposables);
+  verge.receiveShadow = true;
+  group.add(verge);
+  const road = buildRoad(track, disposables);
+  road.receiveShadow = true;
+  group.add(road);
+  const bridges = buildBridges(track, disposables);
+  castAndReceive(bridges);
+  group.add(bridges);
   group.add(buildEdgeLines(track, disposables));
-  group.add(buildKerbs(track, disposables));
-  group.add(buildWalls(track, disposables));
+  const kerbs = buildKerbs(track, disposables);
+  kerbs.receiveShadow = true;
+  group.add(kerbs);
+  const walls = buildWalls(track, disposables);
+  walls.castShadow = true;
+  group.add(walls);
   group.add(buildStartLine(track, disposables));
   group.add(buildGridSlots(track, disposables));
-  group.add(buildBrakeMarkers(track, disposables));
+  const markers = buildBrakeMarkers(track, disposables);
+  castAndReceive(markers);
+  group.add(markers);
 
   const { gantry, setStartLights } = buildGantry(track, disposables);
+  castAndReceive(gantry);
   group.add(gantry);
   setStartLights(0, false);
 
@@ -32,6 +49,17 @@ export function buildTrackVisual(track: Track): TrackVisual {
     setStartLights,
     dispose: () => disposables.forEach((d) => d.dispose()),
   };
+}
+
+/** flag every mesh under an object as both a shadow caster and receiver */
+function castAndReceive(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh) {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+    }
+  });
 }
 
 function buildRoad(track: Track, disposables: { dispose(): void }[]) {

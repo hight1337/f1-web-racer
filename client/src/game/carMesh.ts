@@ -196,58 +196,10 @@ export function buildCarVisual(colorHex: string, name?: string): CarVisual {
     group.add(arm);
   }
 
-  // ---- ground shadow: layered soft contact shadow --------------------------
-  // A single hard disc reads as a flat sticker; instead stack a few
-  // radial-gradient blobs that fade to nothing at the rim (penumbra), darken
-  // under the chassis (ambient occlusion), and add tight patches beneath each
-  // tyre so the car feels grounded rather than floating.
-  const shadowTex = makeRadialShadowTexture();
-  disposables.push(shadowTex);
-
-  // Lies flat on the ground; its local +x maps to world ±x (car width) and
-  // local +y maps to world -z (car length), so a world point at z uses -z here.
-  const shadowGroup = new THREE.Group();
-  shadowGroup.rotation.x = -Math.PI / 2;
-  shadowGroup.position.y = 0.02;
-  group.add(shadowGroup);
-
-  const addBlob = (
-    width: number,
-    length: number,
-    x: number,
-    z: number,
-    opacity: number,
-    lift: number,
-  ) => {
-    const geo = new THREE.PlaneGeometry(1, 1);
-    const mat = new THREE.MeshBasicMaterial({
-      map: shadowTex,
-      color: 0x000000,
-      transparent: true,
-      opacity,
-      depthWrite: false,
-    });
-    disposables.push(geo, mat);
-    const blob = new THREE.Mesh(geo, mat);
-    blob.scale.set(width, length, 1);
-    // tiny per-layer lift along local +z (world up) avoids z-fighting
-    blob.position.set(x, -z, lift);
-    shadowGroup.add(blob);
-  };
-
-  // broad, faint penumbra under the whole car
-  addBlob(3.1, 5.6, 0, -0.1, 0.18, 0.0);
-  // darker core hugging the chassis footprint
-  addBlob(1.9, 3.8, 0, -0.1, 0.26, 0.01);
-  // tight contact patch under each tyre
-  for (const [wx, wz] of [
-    [-0.78, 1.55],
-    [0.78, 1.55],
-    [-0.8, -1.45],
-    [0.8, -1.45],
-  ] as const) {
-    addBlob(1.0, 1.25, wx, wz, 0.34, 0.02);
-  }
+  // The car drops a REAL sun shadow (see the cast/receive pass at the end of
+  // this function), so there's no fake blob decal any more — the projected
+  // shadow tracks the sun direction and the car's pose, which the old flat
+  // stack of radial sprites could never do.
 
   // floating name label for remote cars
   let nameSprite: THREE.Sprite | null = null;
@@ -275,6 +227,18 @@ export function buildCarVisual(colorHex: string, name?: string): CarVisual {
     group.add(nameSprite);
   }
 
+  // Every solid part of the car both CASTS the sun's shadow (onto the road and
+  // onto rival cars) and RECEIVES it (so it darkens under a grandstand/tree and
+  // self-shadows for depth). The name label is a Sprite, not a Mesh, so it's
+  // skipped automatically.
+  group.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh) {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+    }
+  });
+
   return {
     group,
     frontPivots,
@@ -282,30 +246,6 @@ export function buildCarVisual(colorHex: string, name?: string): CarVisual {
     nameSprite,
     dispose: () => disposables.forEach((d) => d.dispose()),
   };
-}
-
-/**
- * Soft round shadow stamp: opaque at the centre, fading smoothly to fully
- * transparent at the rim. Stretching a plane that wears this texture yields a
- * soft-edged ellipse with no visible boundary — a cheap fake penumbra.
- */
-function makeRadialShadowTexture(): THREE.CanvasTexture {
-  const size = 128;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d")!;
-  const r = size / 2;
-  const g = ctx.createRadialGradient(r, r, 0, r, r, r);
-  g.addColorStop(0.0, "rgba(0,0,0,1)");
-  g.addColorStop(0.5, "rgba(0,0,0,0.82)");
-  g.addColorStop(0.78, "rgba(0,0,0,0.32)");
-  g.addColorStop(1.0, "rgba(0,0,0,0)");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.needsUpdate = true;
-  return tex;
 }
 
 /**
