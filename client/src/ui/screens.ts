@@ -239,8 +239,10 @@ export class Screens {
     selfId: string,
     closeLabel: string,
     onClose: () => void,
+    trackId?: string,
   ) {
     this.current = "results";
+    const track = trackId ? TRACKS.find((t) => t.id === trackId) : undefined;
     const fastest = results.reduce<number | null>(
       (best, r) =>
         r.bestLapMs !== null && (best === null || r.bestLapMs < best)
@@ -272,6 +274,7 @@ export class Screens {
         <div class="brand">
           <span class="kicker">CHEQUERED FLAG</span>
           <h1>RACE <em>RESULTS</em></h1>
+          ${track ? `<div class="sub">${escapeHtml(track.name)} &middot; ${escapeHtml(track.country)}</div>` : ""}
         </div>
         <div class="results-flag"></div>
         <ul class="results-list">${rows}</ul>
