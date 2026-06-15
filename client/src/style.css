@@ -763,8 +763,19 @@ li.p1 {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   font-style: normal;
+  padding: 18px 48px 20px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: radial-gradient(
+    ellipse at center,
+    rgba(10, 10, 16, 0.82) 0%,
+    rgba(10, 10, 16, 0.62) 100%
+  );
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
 }
 
 #hud-center.prep .prep-label {
@@ -772,7 +783,8 @@ li.p1 {
   font-size: 30px;
   font-weight: 700;
   letter-spacing: 7px;
-  color: var(--dim);
+  color: #ffffff;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
 }
 
 #hud-center.prep .prep-secs {
@@ -780,14 +792,17 @@ li.p1 {
   font-weight: 900;
   font-style: italic;
   line-height: 1;
+  color: #ffffff;
+  text-shadow: 0 3px 14px rgba(0, 0, 0, 0.9);
 }
 
 #hud-center.prep .prep-hint {
   font-family: var(--font-display);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 700;
   letter-spacing: 3px;
-  color: var(--red-hot);
+  color: #ff5247;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
 }
 
 #hud-wrongway {
