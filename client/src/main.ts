@@ -62,16 +62,19 @@ function serverUrl(): string {
   return `${proto}//${location.host}`;
 }
 
-function showMenu() {
+function showMenu(invite?: string) {
   endGame();
   leaveOnline();
-  screens.showMenu({
-    onPractice: startPractice,
-    onCreate: (name) =>
-      void connectThen(serverUrl(), (n) => n.send({ t: "create", name })),
-    onJoin: (name, code) =>
-      void connectThen(serverUrl(), (n) => n.send({ t: "join", code, name })),
-  });
+  screens.showMenu(
+    {
+      onPractice: startPractice,
+      onCreate: (name) =>
+        void connectThen(serverUrl(), (n) => n.send({ t: "create", name })),
+      onJoin: (name, code) =>
+        void connectThen(serverUrl(), (n) => n.send({ t: "join", code, name })),
+    },
+    invite,
+  );
 }
 
 // ---- practice --------------------------------------------------------------
@@ -207,13 +210,12 @@ function wireNet(n: NetClient) {
 
 showMenu();
 
-// invite links: ...?join=CODE drops the visitor straight into the lobby
+// invite links: ...?join=CODE prefills the join code on the menu so the
+// visitor can pick a name before joining the lobby
 const inviteCode = new URLSearchParams(location.search)
   .get("join")
   ?.toUpperCase();
 if (inviteCode && /^[A-Z]{4}$/.test(inviteCode)) {
-  const srv = serverUrl(); // capture before stripping the query
   history.replaceState(null, "", location.pathname);
-  const name = localStorage.getItem("f1web.name")?.trim() || "Driver";
-  void connectThen(srv, (n) => n.send({ t: "join", code: inviteCode, name }));
+  showMenu(inviteCode);
 }

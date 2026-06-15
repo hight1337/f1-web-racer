@@ -47,7 +47,7 @@ export class Screens {
 
   // ---- main menu -----------------------------------------------------------
 
-  showMenu(h: MenuHandlers) {
+  showMenu(h: MenuHandlers, invite?: string) {
     this.current = "menu";
     this.root.innerHTML = `
       <div class="screen"><div class="panel">
@@ -115,6 +115,17 @@ export class Screens {
       $("m-show-join").classList.toggle("active", open);
       if (open) codeEl.focus();
     };
+
+    // arrived via invite link: prefill the code + open the join box, but let
+    // the visitor pick a name before joining instead of auto-joining
+    if (invite) {
+      codeEl.value = invite;
+      $("m-join-box").classList.remove("hidden");
+      $("m-show-join").classList.add("active");
+      nameEl.focus();
+      nameEl.select();
+      this.toast("You're invited! Enter your name, then JOIN RACE");
+    }
   }
 
   // ---- lobby ---------------------------------------------------------------
