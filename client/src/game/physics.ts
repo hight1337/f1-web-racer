@@ -77,6 +77,10 @@ const GRIP_GRAVEL = 6.5; // stones bite the tyre laterally...
 const GRAVEL_GRIP_FACTOR = 0.45; // ...but cornering is still gone
 const GRAVEL_POWER = 0.25; // almost no drive — you bog down
 const GRAVEL_DRAG = 13.0; // heavy scrub: a gravel trap kills momentum
+// surface scrub (gravel/grass) ramps in from zero below this speed so a car
+// that has stopped off-track can still crawl back out under power. Above it the
+// full constant decel applies, so a gravel trap still kills momentum on entry.
+const SURFACE_DRAG_KNEE = 6.0; // m/s
 const WALL_RESTITUTION = 0.05; // barriers absorb the hit — no pinball bounce
 const WALL_GRIND = 6.5; // m/s^2 lost while scraping along the barrier
 // gravity along the road gradient: climbing bleeds speed, descending builds
@@ -272,7 +276,12 @@ export class CarSim {
       this.vF -= Math.sign(this.vF) * ENGINE_BRAKE * dt;
     }
     if (sp.drag > 0) {
-      this.vF -= Math.sign(this.vF) * sp.drag * dt;
+      // ramp the scrub in from a standstill: at full decel it would exceed the
+      // drive force the surface allows (gravel ~2.9 m/s^2, grass ~5.2), pinning
+      // a stopped car off-track forever. Scaling toward zero near v=0 leaves a
+      // low but non-zero crawl-out speed while keeping the full bite at pace.
+      const scrub = sp.drag * Math.min(1, Math.abs(this.vF) / SURFACE_DRAG_KNEE);
+      this.vF -= Math.sign(this.vF) * scrub * dt;
     }
     // gravity along the slope (stale trackIdx, like the surface — 1/60s, so
     // imperceptible). slopeAlongHeading is +ve when the nose points uphill, so
