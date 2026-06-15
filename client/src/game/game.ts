@@ -122,7 +122,10 @@ export class Game {
     this.sim = new CarSim(this.track);
     const slot = this.track.gridSlot(cfg.gridIndex);
     this.sim.setPose(slot.x, slot.z, slot.heading);
-    this.tracker = new RaceTracker(this.track, cfg.laps);
+    this.tracker = new RaceTracker(this.track, cfg.laps, {
+      // section bests live only for this race — not persisted across games
+      onSection: (split) => cfg.hud.showSectorSplit(split),
+    });
 
     this.input.attach();
     this.input.enabled = false;
@@ -300,7 +303,7 @@ export class Game {
     if (!this.started || this.tracker.finished) return;
     const pose = this.track.resetPose(this.sim.x, this.sim.z, this.sim.trackIdx);
     this.sim.setPose(pose.x, pose.z, pose.heading);
-    this.tracker.reanchor(pose.idx);
+    this.tracker.reanchor(pose.idx, performance.now());
   }
 
   private toggleLine() {
@@ -541,6 +544,8 @@ export class Game {
         curMs: this.tracker.currentLapMs(now),
         lastMs: this.tracker.lastLapMs,
         bestMs: this.tracker.bestLapMs,
+        sector: this.tracker.currentSector + 1,
+        sectorMs: this.tracker.currentSectorMs(now),
         wrongWay: this.tracker.wrongWay,
       },
       hudCars,

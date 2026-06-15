@@ -26,6 +26,8 @@ const GRAVEL_CURV = 0.0065;
 /** resampled centerline spacing, meters */
 const SPACING = 3;
 const N_GATES = 10;
+/** F1-style timing sectors the lap is split into for per-section split times */
+const N_SECTORS = 3;
 /**
  * Cars render at 1.45x real size (see carMesh CAR_VISUAL_SCALE), so widths
  * scale by the same factor — the track-to-car proportion then matches the
@@ -157,6 +159,13 @@ export class Track {
   readonly samples: TrackSample[] = [];
   readonly length: number;
   readonly gates: number[] = [];
+  /**
+   * Sample index where each timing sector starts. sectorStart[0] is the
+   * start/finish line; sector s runs from sectorStart[s] to sectorStart[s+1]
+   * (the last sector wraps back to the line). Independent of the anti-cut
+   * gates — these only drive the per-section split times.
+   */
+  readonly sectorStart: number[] = [];
   readonly data: TrackData;
   /**
    * Samples where a DISTANT part of the lap passes through the same spot
@@ -263,6 +272,9 @@ export class Track {
 
     for (let g = 0; g < N_GATES; g++) {
       this.gates.push(Math.floor((g * m) / N_GATES));
+    }
+    for (let s = 0; s < N_SECTORS; s++) {
+      this.sectorStart.push(Math.floor((s * m) / N_SECTORS));
     }
 
     // Self-crossing detection: distant-in-lap sample pairs that nearly coincide
@@ -528,6 +540,18 @@ export class Track {
   headingAt(idx: number): number {
     const s = this.samples[idx];
     return Math.atan2(s.tx, s.tz);
+  }
+
+  /** which timing sector (0-based) a sample index falls in */
+  sectorIndexOf(idx: number): number {
+    let s = 0;
+    for (let k = this.sectorStart.length - 1; k >= 0; k--) {
+      if (idx >= this.sectorStart[k]) {
+        s = k;
+        break;
+      }
+    }
+    return s;
   }
 
   /**

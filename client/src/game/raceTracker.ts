@@ -1,5 +1,22 @@
 import { RUNOFF, Track } from "./track";
 
+/** a completed timing section, handed to the UI as you cross each sector line */
+export interface SectionSplit {
+  /** 0-based sector that was just completed */
+  sector: number;
+  /** time spent in that sector this lap, ms */
+  timeMs: number;
+  /** signed delta vs your previous best for this sector (ms); null if first */
+  delta: number | null;
+  /** true if this is a new personal best for the sector */
+  best: boolean;
+}
+
+export interface RaceTrackerOpts {
+  /** fires each time a sector is completed */
+  onSection?: (s: SectionSplit) => void;
+}
+
 /**
  * Lap/checkpoint logic for one car. Checkpoint gates (sample indices spread
  * around the track) must all be collected before a start-line crossing counts
@@ -20,18 +37,34 @@ export class RaceTracker {
    */
   raceDist = 0;
 
+  /**
+   * Best section time per sector (ms) for THIS race only — accumulates across
+   * laps so you can chase your own splits, but is never persisted: a fresh game
+   * starts with a clean slate (a new tracker, all null).
+   */
+  readonly bestSectors: (number | null)[];
+  /** sector currently being driven (0-based) */
+  currentSector = 0;
+
   private gateHit: boolean[];
   private prevIdx = 0;
   private prevProgress = 0;
   private lapStart = 0;
   private raceStart = 0;
   private wrongWayFor = 0;
+  private sectorStartMs = 0;
+  /** sectors only time once the start line is first crossed (standing start) */
+  private sectorActive = false;
+  /** a reset/teleport mid-sector: don't score the section it lands in */
+  private sectorDirty = false;
 
   constructor(
     private track: Track,
     readonly totalLaps: number,
+    private opts: RaceTrackerOpts = {},
   ) {
     this.gateHit = new Array(track.gates.length).fill(false);
+    this.bestSectors = new Array(track.sectorStart.length).fill(null);
   }
 
   /** call at lights-out; lap 1 timing starts here (standing start) */
@@ -43,10 +76,19 @@ export class RaceTracker {
     this.prevProgress = startProgress;
     // the grid sits just behind the line, i.e. near the end of the loop
     this.raceDist = startProgress - this.track.length;
+    // sector timing arms at the first start-line crossing, not on the grid
+    this.sectorActive = false;
+    this.sectorDirty = false;
+    this.currentSector = 0;
   }
 
   currentLapMs(now: number): number {
     return this.lap > 0 && !this.finished ? now - this.lapStart : 0;
+  }
+
+  /** live time in the sector currently being driven, ms */
+  currentSectorMs(now: number): number {
+    return this.sectorActive && !this.finished ? now - this.sectorStartMs : 0;
   }
 
   raceMs(now: number): number {
@@ -81,6 +123,8 @@ export class RaceTracker {
         const at = (this.prevIdx + k) % m;
         const g = this.track.gates.indexOf(at);
         if (g > 0) this.gateHit[g] = true;
+        const sIdx = this.track.sectorStart.indexOf(at);
+        if (sIdx >= 0) this.onSectorBoundary(now, sIdx);
         if (at === 0) this.onLineCrossed(now);
       }
       this.prevIdx = idx;
@@ -94,8 +138,49 @@ export class RaceTracker {
   }
 
   /** after a reset teleport, re-anchor without granting gates */
-  reanchor(idx: number) {
+  reanchor(idx: number, now: number) {
     this.prevIdx = idx;
+    // the jump breaks the current sector's clock — don't score where it lands,
+    // and restart its live timer from the reset point so the readout stays sane
+    this.sectorDirty = true;
+    this.currentSector = this.track.sectorIndexOf(idx);
+    this.sectorStartMs = now;
+  }
+
+  /**
+   * Cross a sector boundary. Timing arms on the first start-line crossing of
+   * the race (so the standing-start roll to the line isn't scored). After that,
+   * each boundary closes the current sector, compares it to the personal best
+   * and starts the next — unless a mid-sector reset marked it dirty.
+   */
+  private onSectorBoundary(now: number, sIdx: number) {
+    if (!this.sectorActive) {
+      if (sIdx === 0) {
+        this.sectorActive = true;
+        this.currentSector = 0;
+        this.sectorStartMs = now;
+        this.sectorDirty = false;
+      }
+      return;
+    }
+
+    const completed = this.currentSector;
+    const t = now - this.sectorStartMs;
+    if (!this.sectorDirty) {
+      const prev = this.bestSectors[completed];
+      const isBest = prev === null || t < prev;
+      if (isBest) this.bestSectors[completed] = t;
+      this.opts.onSection?.({
+        sector: completed,
+        timeMs: t,
+        delta: prev === null ? null : t - prev,
+        best: isBest,
+      });
+    }
+
+    this.currentSector = sIdx;
+    this.sectorStartMs = now;
+    this.sectorDirty = false;
   }
 
   private onLineCrossed(now: number) {

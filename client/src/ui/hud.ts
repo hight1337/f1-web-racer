@@ -1,5 +1,6 @@
 ﻿import { GREEN_HI, GREEN_LO, PERFECT_HI, PERFECT_LO } from "../game/launch";
 import { TOP_SPEED } from "../game/physics";
+import type { SectionSplit } from "../game/raceTracker";
 import { Track } from "../game/track";
 import { formatTime } from "../game/utils";
 
@@ -28,6 +29,10 @@ export interface HudState {
   curMs: number;
   lastMs: number | null;
   bestMs: number | null;
+  /** 1-based sector currently being driven */
+  sector: number;
+  /** live time in the current sector, ms */
+  sectorMs: number;
   wrongWay: boolean;
 }
 
@@ -49,6 +54,9 @@ export class Hud {
   private elCur = document.getElementById("time-cur")!;
   private elLast = document.getElementById("time-last")!;
   private elBest = document.getElementById("time-best")!;
+  private elSector = document.getElementById("time-sector")!;
+  private elSplit = document.getElementById("hud-split")!;
+  private splitTimer: ReturnType<typeof setTimeout> | null = null;
   private elCenter = document.getElementById("hud-center")!;
   private elWrong = document.getElementById("hud-wrongway")!;
   /** standing-start rev for the launch dial; null = normal speed gauge */
@@ -63,6 +71,7 @@ export class Hud {
 
   setVisible(v: boolean) {
     this.root.classList.toggle("hidden", !v);
+    if (!v) this.clearSplit();
   }
 
   /** pre-render the track outline for the minimap */
@@ -122,8 +131,46 @@ export class Hud {
     this.elCur.textContent = formatTime(s.curMs);
     this.elLast.textContent = formatTime(s.lastMs);
     this.elBest.textContent = formatTime(s.bestMs);
+    this.elSector.textContent = `S${s.sector}  ${formatTime(s.sectorMs)}`;
     this.elWrong.classList.toggle("hidden", !s.wrongWay);
     this.drawMap(cars);
+  }
+
+  /**
+   * Flash a section split as you cross a sector line: the delta against your
+   * personal best for that sector (green = gained time, red = lost), or the
+   * raw time the first time a sector is set. Auto-clears after a few seconds.
+   */
+  showSectorSplit(s: SectionSplit) {
+    let cls = "hud-split";
+    let value: string;
+    if (s.delta === null) {
+      value = formatTime(s.timeMs); // first run for this sector — set the bar
+      cls += " neutral";
+    } else {
+      // F1 split format: signed MM:SS.mmm, minutes always shown (e.g. −00:00.243)
+      const sign = s.delta <= 0 ? "−" : "+";
+      value = `${sign}${formatTime(Math.abs(s.delta))}`;
+      cls += s.delta <= 0 ? " gain" : " loss";
+    }
+    if (s.best) cls += " best";
+    this.elSplit.className = cls;
+    this.elSplit.innerHTML =
+      `<span class="split-sec">S${s.sector + 1}</span>` +
+      `<span class="split-delta">${value}</span>`;
+    if (this.splitTimer) clearTimeout(this.splitTimer);
+    this.splitTimer = setTimeout(
+      () => this.elSplit.classList.add("hidden"),
+      3200,
+    );
+  }
+
+  private clearSplit() {
+    if (this.splitTimer) {
+      clearTimeout(this.splitTimer);
+      this.splitTimer = null;
+    }
+    this.elSplit.classList.add("hidden");
   }
 
   /** banner after the first finisher: race ends in N seconds; null hides */

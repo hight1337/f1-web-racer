@@ -721,6 +721,7 @@ li.p1 {
   padding: 9px 16px;
   font-size: 14px;
   line-height: 1.55;
+  font-variant-numeric: tabular-nums;
 }
 
 #hud-times .tlabel {
@@ -731,6 +732,77 @@ li.p1 {
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 1.6px;
+}
+
+/* live current-sector readout sits under the lap times, visually separated */
+#time-sector {
+  color: #7fd0ff;
+}
+
+/* section split flash: pops when you cross a sector line, then auto-hides */
+#hud-split {
+  position: absolute;
+  top: 19%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 22px;
+  border-radius: 12px;
+  background: rgba(10, 10, 16, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  animation: split-pop 0.22s ease-out;
+}
+
+#hud-split .split-sec {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: 2px;
+  color: var(--dim);
+}
+
+#hud-split .split-delta {
+  font-family: var(--font-body);
+  font-style: italic;
+  font-weight: 900;
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+
+#hud-split.gain {
+  border-left-color: #21d448;
+}
+#hud-split.gain .split-delta {
+  color: #21d448;
+}
+
+#hud-split.loss {
+  border-left-color: #e10600;
+}
+#hud-split.loss .split-delta {
+  color: #ff6b66;
+}
+
+#hud-split.best {
+  box-shadow: 0 0 22px rgba(33, 212, 72, 0.5), 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+
+@keyframes split-pop {
+  from {
+    transform: translate(-50%, -50%) scale(0.82);
+    opacity: 0;
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+  }
 }
 
 #minimap {
