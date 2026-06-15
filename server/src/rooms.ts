@@ -240,7 +240,13 @@ class Room {
       p.state = null;
       p.finish = null;
     }
+    // randomize starting grid each race — fairer than join order.
+    // Fisher-Yates shuffle keeps it a permutation: N players -> N distinct slots.
     const gridIds = this.players.map((p) => p.id);
+    for (let i = gridIds.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [gridIds[i], gridIds[j]] = [gridIds[j], gridIds[i]];
+    }
     this.broadcast({
       t: "countdown",
       room: this.info(),
