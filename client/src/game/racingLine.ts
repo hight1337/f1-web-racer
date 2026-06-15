@@ -46,6 +46,9 @@ export class RacingLine {
   private vMax: number[] = [];
   private aheadGeo: THREE.BufferGeometry;
   private disposables: { dispose(): void }[] = [];
+  // per-frame scratch, allocated once (update() runs every frame at 60 Hz)
+  private aheadDist = new Float32Array(AHEAD + 1);
+  private aheadStatus = new Uint8Array(AHEAD + 1);
 
   constructor(private track: Track) {
     const s = track.samples;
@@ -276,8 +279,9 @@ export class RacingLine {
     const startDist = s[carIdx].dist;
 
     // distance of each ahead sample from the car; the ribbon itself begins
-    // at the car's nose rather than under the chassis
-    const dist = new Float32Array(AHEAD + 1);
+    // at the car's nose rather than under the chassis (dist is fully rewritten
+    // each frame below, so no clear needed)
+    const dist = this.aheadDist;
     for (let k = 0; k <= AHEAD; k++) {
       const i = (carIdx + NOSE_OFFSET + k) % m;
       const p = s[i];
@@ -291,7 +295,8 @@ export class RacingLine {
     // CURRENT speed, the red zone runs from its braking point (where you
     // must be on the brakes already) up to the corner itself; a yellow band
     // sits just before each braking point as a heads-up
-    const status = new Uint8Array(AHEAD + 1); // 0 green, 1 yellow, 2 red
+    const status = this.aheadStatus; // 0 green, 1 yellow, 2 red
+    status.fill(0); // reused buffer accumulates with max() below — clear first
     const yellowLead = Math.max(30, speedMs * 0.8);
     for (let k = 0; k <= AHEAD; k++) {
       const vm = this.vMax[(carIdx + NOSE_OFFSET + k) % m];

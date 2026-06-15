@@ -1,4 +1,4 @@
-import { RUNOFF, Track } from "./track";
+import { Track } from "./track";
 
 /** a completed timing section, handed to the UI as you cross each sector line */
 export interface SectionSplit {

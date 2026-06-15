@@ -18,7 +18,7 @@ export class NetClient {
       let ws: WebSocket;
       try {
         ws = new WebSocket(url);
-      } catch (e) {
+      } catch {
         reject(new Error("Invalid server address"));
         return;
       }

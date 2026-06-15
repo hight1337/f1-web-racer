@@ -200,14 +200,22 @@ export class CarSim {
     return Math.abs(this.vF) * 3.6;
   }
 
-  /** world-space velocity */
+  /**
+   * World-space velocity. Written into a reusable scratch object (not a fresh
+   * literal) because this is called several times per physics step at 60 Hz —
+   * the result must be consumed before the next velWorld() call, which every
+   * caller does.
+   */
+  private _vw = { x: 0, z: 0 };
   velWorld(): { x: number; z: number } {
     const fx = Math.sin(this.heading);
     const fz = Math.cos(this.heading);
     // left axis = forward rotated +90deg around Y
     const lx = fz;
     const lz = -fx;
-    return { x: fx * this.vF + lx * this.vL, z: fz * this.vF + lz * this.vL };
+    this._vw.x = fx * this.vF + lx * this.vL;
+    this._vw.z = fz * this.vF + lz * this.vL;
+    return this._vw;
   }
 
   /** positional separation only (car-to-car contact) */

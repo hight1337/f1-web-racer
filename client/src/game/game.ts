@@ -111,6 +111,8 @@ export class Game {
   private disposed = false;
   private timers: ReturnType<typeof setTimeout>[] = [];
   private wheelSpin = 0;
+  /** reused HUD car list — entries are pooled so render() allocates nothing */
+  private hudCars: HudCar[] = [];
 
   private onResize = () => {
     this.cfg.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -602,13 +604,26 @@ export class Game {
         ? Math.ceil((this.finishDeadline - now) / 1000)
         : null,
     );
-    const hudCars: HudCar[] = [
-      { x: this.sim.x, z: this.sim.z, color: this.cfg.self.color, self: true },
-    ];
+    // fill the pooled car list (self first); slots are only allocated until the
+    // pool has grown to the field size, then reused every frame
+    const cars = this.hudCars;
+    let nCars = 0;
+    let c = cars[nCars] ?? (cars[nCars] = { x: 0, z: 0, color: "", self: false });
+    c.x = this.sim.x;
+    c.z = this.sim.z;
+    c.color = this.cfg.self.color;
+    c.self = true;
+    nCars++;
     for (const rc of this.remotes.values()) {
-      if (rc.visual.group.visible)
-        hudCars.push({ x: rc.x, z: rc.z, color: rc.info.color, self: false });
+      if (!rc.visual.group.visible) continue;
+      c = cars[nCars] ?? (cars[nCars] = { x: 0, z: 0, color: "", self: false });
+      c.x = rc.x;
+      c.z = rc.z;
+      c.color = rc.info.color;
+      c.self = false;
+      nCars++;
     }
+    cars.length = nCars;
     this.cfg.hud.update(
       {
         speedKmh: this.sim.vF * 3.6, // signed: the gauge shows "R" in reverse
@@ -623,7 +638,7 @@ export class Game {
         sectorMs: this.tracker.currentSectorMs(now),
         wrongWay: this.tracker.wrongWay,
       },
-      hudCars,
+      cars,
     );
 
     this.cfg.renderer.render(this.world.scene, this.cam.camera);
