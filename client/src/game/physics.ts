@@ -71,16 +71,18 @@ const RUNOFF_POWER = 0.8; // throttle effectiveness on the runoff
 // grip and starve the throttle, so running wide costs real lap time.
 const GRIP_GRASS = 4.5; // slippery — the car slides on the lateral axis
 const GRASS_GRIP_FACTOR = 0.5; // cornering grip on grass
-const GRASS_POWER = 0.45; // wheels spin/bog — little drive
+const GRASS_POWER = 0.55; // wheels spin/bog — little drive, but can claw out
 const GRASS_DRAG = 7.0; // extra decel on grass, m/s^2
 const GRIP_GRAVEL = 6.5; // stones bite the tyre laterally...
 const GRAVEL_GRIP_FACTOR = 0.45; // ...but cornering is still gone
-const GRAVEL_POWER = 0.25; // almost no drive — you bog down
+const GRAVEL_POWER = 0.4; // little drive — you bog down, but not pinned
 const GRAVEL_DRAG = 13.0; // heavy scrub: a gravel trap kills momentum
 // surface scrub (gravel/grass) ramps in from zero below this speed so a car
 // that has stopped off-track can still crawl back out under power. Above it the
 // full constant decel applies, so a gravel trap still kills momentum on entry.
-const SURFACE_DRAG_KNEE = 6.0; // m/s
+// Kept generous so a dead-stopped car builds a real escape speed (not a 4 km/h
+// crawl) without touching the full-bite penalty for running wide at racing pace.
+const SURFACE_DRAG_KNEE = 12.0; // m/s
 const WALL_RESTITUTION = 0.05; // barriers absorb the hit — no pinball bounce
 const WALL_GRIND = 6.5; // m/s^2 lost while scraping along the barrier
 // gravity along the road gradient: climbing bleeds speed, descending builds
