@@ -20,6 +20,7 @@ import { CarSim } from "./physics";
 import { RaceTracker } from "./raceTracker";
 import { RacingLine } from "./racingLine";
 import { RemoteCar } from "./remoteCar";
+import { CarProgress, Standings } from "./standings";
 import { buildWorld, SUN_DIR, World } from "./scene";
 import { Track } from "./track";
 import { buildTrackVisual, TrackVisual } from "./trackMesh";
@@ -59,6 +60,20 @@ function getEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
 const CONTACT_HALF_LEN = 3.0;
 const CONTACT_HALF_WID = 1.9;
 
+/** one pooled slot for the per-frame standings feed (fields overwritten) */
+function blankProgress(): CarProgress {
+  return {
+    id: "",
+    name: "",
+    color: "",
+    raceDist: 0,
+    lap: 0,
+    finished: false,
+    self: false,
+    active: false,
+  };
+}
+
 export interface GameConfig {
   renderer: THREE.WebGLRenderer;
   hud: Hud;
@@ -97,6 +112,10 @@ export class Game {
   private cam = new ChaseCamera();
   private audio = new EngineAudio();
   private remotes = new Map<string, RemoteCar>();
+  /** multiplayer timing-tower model (computes live time gaps between cars) */
+  private standings: Standings;
+  /** reused per-car progress list fed to the standings model each frame */
+  private standCars: CarProgress[] = [];
 
   private raf = 0;
   private lastT = 0;
@@ -146,6 +165,7 @@ export class Game {
       // section bests live only for this race — not persisted across games
       onSection: (split) => cfg.hud.showSectorSplit(split),
     });
+    this.standings = new Standings(this.track.length);
 
     this.input.attach();
     this.input.enabled = false;
@@ -640,6 +660,37 @@ export class Game {
       },
       cars,
     );
+
+    // timing tower: feed every car's race progress to the standings model, which
+    // sorts the field and computes the live time interval between each pair
+    const sc = this.standCars;
+    let nSC = 0;
+    let sce =
+      sc[nSC] ?? (sc[nSC] = blankProgress());
+    sce.id = this.cfg.self.id;
+    sce.name = this.cfg.self.name;
+    sce.color = this.cfg.self.color;
+    sce.raceDist = this.tracker.raceDist;
+    sce.lap = this.tracker.lap;
+    sce.finished = this.tracker.finished;
+    sce.self = true;
+    sce.active = true;
+    nSC++;
+    for (const [id, rc] of this.remotes) {
+      sce = sc[nSC] ?? (sc[nSC] = blankProgress());
+      sce.id = id;
+      sce.name = rc.info.name;
+      sce.color = rc.info.color;
+      sce.raceDist = rc.prog;
+      sce.lap = rc.lap;
+      sce.finished = rc.fin;
+      sce.self = false;
+      sce.active = rc.visual.group.visible;
+      nSC++;
+    }
+    sc.length = nSC;
+    const rows = this.standings.update(now, dt, sc);
+    this.cfg.hud.setStandings(rows, this.tracker.lap, this.tracker.totalLaps);
 
     this.cfg.renderer.render(this.world.scene, this.cam.camera);
   }

@@ -85,6 +85,49 @@
     font-size: 11px;
     padding: 7px 14px;
   }
+  /* timing tower: tighter on phones/tablets so it never crowds the track */
+  #hud-tower {
+    width: 196px;
+    top: 12px;
+    left: 12px;
+    padding: 6px 6px 7px;
+    border-radius: 11px;
+  }
+  #hud-tower-lap {
+    font-size: 10px;
+    padding: 1px 5px 6px;
+    margin-bottom: 4px;
+  }
+  .tw-row {
+    height: 21px;
+    gap: 6px;
+    grid-template-columns: 17px 3px 1fr auto;
+    padding: 0 6px 0 2px;
+  }
+  .tw-pos {
+    font-size: 11px;
+  }
+  .tw-name {
+    font-size: 12px;
+  }
+  .tw-gap {
+    font-size: 11.5px;
+  }
+}
+
+/* short landscape (phones held sideways): squeeze the tower's vertical rhythm
+   and let it use the full height between the corners */
+@media (max-height: 480px) and (orientation: landscape) {
+  #hud-tower {
+    top: 10px;
+    max-height: calc(100% - 92px);
+  }
+  #hud-tower-rows {
+    gap: 1px;
+  }
+  .tw-row {
+    height: 19px;
+  }
 }
 
 /* large desktop displays: the minimap and tach are sized for ~720p, so scale
@@ -100,6 +143,18 @@
     transform: scale(1.2);
     transform-origin: bottom right;
   }
+  body:not(.touch-controls) #hud-tower {
+    width: 268px;
+  }
+  body:not(.touch-controls) .tw-row {
+    height: 26px;
+  }
+  body:not(.touch-controls) .tw-name {
+    font-size: 14px;
+  }
+  body:not(.touch-controls) .tw-gap {
+    font-size: 14px;
+  }
 }
 
 @media (min-width: 1920px) {
@@ -110,6 +165,24 @@
   body:not(.touch-controls) #speedo {
     transform: scale(1.42);
     transform-origin: bottom right;
+  }
+  body:not(.touch-controls) #hud-tower {
+    width: 300px;
+  }
+  body:not(.touch-controls) .tw-row {
+    height: 29px;
+  }
+  body:not(.touch-controls) #hud-tower-lap {
+    font-size: 13px;
+  }
+  body:not(.touch-controls) .tw-name {
+    font-size: 15px;
+  }
+  body:not(.touch-controls) .tw-gap {
+    font-size: 15px;
+  }
+  body:not(.touch-controls) .tw-pos {
+    font-size: 13px;
   }
 }
 

@@ -74,6 +74,115 @@
   color: var(--dim);
 }
 
+/* ---- multiplayer timing tower (F1 broadcast standings) ----------------- */
+#hud-tower {
+  position: absolute;
+  top: 16px;
+  left: 18px;
+  width: 234px;
+  max-width: 44vw;
+  /* never run into the bottom controls/minimap — clip the tail if a full grid
+     of 12 can't fit, the leaders and you matter most and stay on top */
+  max-height: calc(100% - 150px);
+  overflow: hidden;
+  padding: 7px 7px 8px;
+  background: linear-gradient(160deg, rgba(22, 22, 32, 0.62), rgba(9, 9, 15, 0.72));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--red);
+  border-radius: 13px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  font-variant-numeric: tabular-nums;
+}
+
+#hud-tower-lap {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: var(--dim);
+  padding: 2px 6px 7px;
+  margin-bottom: 5px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+#hud-tower-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tw-row {
+  display: grid;
+  grid-template-columns: 19px 4px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  height: 23px;
+  padding: 0 7px 0 3px;
+  border-radius: 6px;
+  font-family: var(--font-body);
+}
+
+/* your own row: pulled out with the team red so you find yourself instantly */
+.tw-row.self {
+  background: rgba(225, 6, 0, 0.2);
+  box-shadow: inset 2px 0 0 var(--red-hot);
+}
+
+.tw-pos {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--dim);
+  text-align: center;
+}
+.tw-row.self .tw-pos {
+  color: #fff;
+}
+
+.tw-chip {
+  width: 4px;
+  height: 16px;
+  border-radius: 2px;
+  box-shadow: 0 0 5px rgba(0, 0, 0, 0.5);
+}
+
+.tw-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #e8e8ee;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tw-row.self .tw-name {
+  color: #fff;
+  font-weight: 700;
+}
+.tw-row.fin .tw-name {
+  color: var(--dim);
+}
+
+.tw-gap {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #cfd6dd;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.2px;
+}
+/* leader / pre-grid have no interval — keep the column quiet, not empty-looking */
+.tw-gap.leader,
+.tw-gap.pre {
+  color: var(--dim);
+}
+.tw-gap.laps {
+  color: #ffb340;
+}
+.tw-gap.fin {
+  color: var(--green);
+}
+
 /* solo / pre-grid: no field position to show, so the lap line carries the card
    instead of leaving a big empty box around tiny text */
 #hud-topleft.solo #hud-pos {

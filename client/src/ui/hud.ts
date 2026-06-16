@@ -1,8 +1,18 @@
 ﻿import { GEAR_COUNT, engineState } from "../game/engineModel";
 import { GREEN_HI, GREEN_LO, PERFECT_HI, PERFECT_LO } from "../game/launch";
 import type { SectionSplit } from "../game/raceTracker";
+import type { TowerRow } from "../game/standings";
 import { Track } from "../game/track";
 import { formatTime } from "../game/utils";
+
+/** pooled DOM nodes for one timing-tower row, reused every frame */
+interface TowerRowEls {
+  root: HTMLDivElement;
+  pos: HTMLSpanElement;
+  chip: HTMLSpanElement;
+  name: HTMLSpanElement;
+  gap: HTMLSpanElement;
+}
 
 // tachometer dial scaled to the F1 1.6 V6 turbo hybrid: 0-16 (x1000 rpm),
 // redline 14.5, the 15k regulation cap sitting at the top of the red
@@ -39,6 +49,10 @@ export class Hud {
   private elTopleft = document.getElementById("hud-topleft")!;
   private elPosN = document.getElementById("hud-pos-n")!;
   private elLap = document.getElementById("hud-lap")!;
+  private elTower = document.getElementById("hud-tower")!;
+  private elTowerLap = document.getElementById("hud-tower-lap")!;
+  private elTowerRows = document.getElementById("hud-tower-rows")!;
+  private towerPool: TowerRowEls[] = [];
   private elHelp = document.getElementById("hud-help")!;
   private elSpeed = document.getElementById("speed-val")!;
   private speedo = document.getElementById("speedo") as HTMLCanvasElement;
@@ -144,6 +158,61 @@ export class Hud {
     this.elSector.textContent = `S${s.sector}  ${formatTime(s.sectorMs)}`;
     this.elWrong.classList.toggle("hidden", !s.wrongWay);
     this.drawMap(cars);
+  }
+
+  /**
+   * Drive the multiplayer timing tower. `rows` is the full field already
+   * sorted by position, each row carrying its interval to the car ahead; pass
+   * null (or a one-car field) in solo, which keeps the classic P-card instead.
+   * Row nodes are pooled and only their text/colour change, so this is cheap
+   * to call every frame.
+   */
+  setStandings(rows: TowerRow[] | null, lap: number, totalLaps: number) {
+    const show = rows !== null && rows.length > 1;
+    this.elTower.classList.toggle("hidden", !show);
+    // in multiplayer the tower carries the position; hide the big P-card so the
+    // two never stack. In solo the tower is hidden and the P-card stays.
+    this.elTopleft.classList.toggle("hidden", show);
+    if (!show) return;
+
+    this.elTowerLap.textContent =
+      lap > 0 ? `LAP ${Math.min(lap, totalLaps)}/${totalLaps}` : "GRID";
+
+    for (let i = this.towerPool.length; i < rows!.length; i++) {
+      this.towerPool.push(this.makeTowerRow());
+    }
+    for (let i = 0; i < this.towerPool.length; i++) {
+      const el = this.towerPool[i];
+      const r = rows![i];
+      if (!r) {
+        el.root.classList.add("hidden");
+        continue;
+      }
+      el.root.classList.remove("hidden");
+      el.root.className =
+        "tw-row" + (r.self ? " self" : "") + (r.finished ? " fin" : "");
+      el.pos.textContent = String(r.pos);
+      el.chip.style.background = r.color;
+      el.name.textContent = r.name;
+      el.gap.textContent = r.label;
+      el.gap.className = "tw-gap " + r.kind;
+    }
+  }
+
+  private makeTowerRow(): TowerRowEls {
+    const root = document.createElement("div");
+    root.className = "tw-row";
+    const pos = document.createElement("span");
+    pos.className = "tw-pos";
+    const chip = document.createElement("span");
+    chip.className = "tw-chip";
+    const name = document.createElement("span");
+    name.className = "tw-name";
+    const gap = document.createElement("span");
+    gap.className = "tw-gap";
+    root.append(pos, chip, name, gap);
+    this.elTowerRows.appendChild(root);
+    return { root, pos, chip, name, gap };
   }
 
   /**
