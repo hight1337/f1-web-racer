@@ -42,6 +42,10 @@ export class RemoteCar {
   fin = false;
   x = 0;
   z = 0;
+  /** world-space playback velocity (m/s) — the local car's contact code needs
+   *  the CLOSING speed between the two cars, not just its own */
+  vx = 0;
+  vz = 0;
 
   private buf: Snap[] = [];
   private spin = 0;
@@ -168,6 +172,9 @@ export class RemoteCar {
 
     this.x = this.smoothX;
     this.z = this.smoothZ;
+    // playback velocity in world space, fed to car-to-car closing-speed math
+    this.vx = Math.sin(this.smoothH) * v;
+    this.vz = Math.cos(this.smoothH) * v;
     // sit on the road and pitch to the slope in the car's heading, exactly as
     // the local car does — positions arrive in 2D, height is local-only
     const g = this.track.groundAt(this.smoothX, this.smoothZ, this.groundIdx);

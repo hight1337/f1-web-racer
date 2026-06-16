@@ -59,6 +59,15 @@ function getEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
 // you can race genuinely side by side without phantom collisions
 const CONTACT_HALF_LEN = 3.0;
 const CONTACT_HALF_WID = 1.9;
+// a small skin inflates the envelope so numerical near-misses still latch into
+// a contact instead of slipping past (conservative-advancement style)
+const CONTACT_SKIN = 0.15;
+// car-to-car contact is SWEPT across the tick to defeat tunnelling: at racing
+// speed the pair closes several metres per 1/60 s, so a single end-of-tick
+// point test can straddle the envelope and miss entirely. We sample the
+// relative path at ~half the envelope's narrow axis, capped for cost.
+const CONTACT_SUBSTEP_LEN = 0.9; // m of relative travel per swept sample
+const CONTACT_MAX_SUBSTEPS = 8;
 
 /** one pooled slot for the per-frame standings feed (fields overwritten) */
 function blankProgress(): CarProgress {
@@ -419,6 +428,10 @@ export class Game {
 
   private fixedStep(now: number) {
     const input = this.input.read(STEP);
+    // pose BEFORE integration — car-to-car contact sweeps the path travelled
+    // this tick (see below) rather than only testing the endpoints
+    const prevX = this.sim.x;
+    const prevZ = this.sim.z;
     this.sim.step(STEP, input);
 
     // own-state uplink, locked to the simulation clock
@@ -430,56 +443,125 @@ export class Game {
       }
     }
 
-    // car-to-car contact: elliptical envelope in our frame, with the
-    // response split by WHERE the contact is — frontal hits stop the car,
-    // side swipes deflect it laterally while keeping racing speed, rear
-    // taps shove it forward. Finished cars are ghosts.
+    // car-to-car contact: an elliptical envelope in our frame (cars are long
+    // and narrow, so nose-to-tail contact happens sooner than side-to-side).
+    // Two failures made a naive once-per-tick point test let cars pass through
+    // each other and collide only sometimes:
+    //   1. tunnelling — at racing speed the pair closes several metres per
+    //      1/60 s, so both the start- and end-of-tick samples can land OUTSIDE
+    //      the envelope while the path between them passed clean through it.
+    //      We fix this by SWEEPING the relative path and clamping ourselves to
+    //      the first point of contact (continuous collision detection).
+    //   2. wrong response — the old code used our absolute world speed, so two
+    //      cars pacing each other invented a phantom impulse, and a degenerate
+    //      dead-centre overlap was SKIPPED entirely (cars stacked inside one
+    //      another). We now resolve with the CLOSING speed between the cars and
+    //      always separate, falling back to our heading when the normal is
+    //      undefined.
+    // Finished cars are ghosts.
     if (!this.tracker.finished) {
       const fx = Math.sin(this.sim.heading);
       const fz = Math.cos(this.sim.heading);
       const lx = fz;
       const lz = -fx;
+      const halfLen = CONTACT_HALF_LEN + CONTACT_SKIN;
+      const halfWid = CONTACT_HALF_WID + CONTACT_SKIN;
+      // normalised ellipse distance² of a centre-to-centre offset, in our frame
+      const q2at = (dx: number, dz: number) =>
+        ((dx * fx + dz * fz) / halfLen) ** 2 +
+        ((dx * lx + dz * lz) / halfWid) ** 2;
+
       for (const [rcId, rc] of this.remotes) {
         if (!rc.visual.group.visible || rc.fin) continue;
-        const dx = this.sim.x - rc.x;
-        const dz = this.sim.z - rc.z;
-        // delta in our frame: along the nose vs across the body
-        const dF = dx * fx + dz * fz;
-        const dL = dx * lx + dz * lz;
-        const q2 =
-          (dF / CONTACT_HALF_LEN) ** 2 + (dL / CONTACT_HALF_WID) ** 2;
-        if (q2 >= 1 || q2 < 1e-4) {
+
+        // both cars' poses at the START of this tick: ours captured pre-step,
+        // the remote's reconstructed from its interpolated playback velocity
+        const rPrevX = rc.x - rc.vx * STEP;
+        const rPrevZ = rc.z - rc.vz * STEP;
+
+        // already overlapping at tick start => SUSTAINED contact (resolve at
+        // the end pose, gentle hold). Otherwise sweep the relative path.
+        const startInside = q2at(prevX - rPrevX, prevZ - rPrevZ) < 1;
+        let cdx = this.sim.x - rc.x;
+        let cdz = this.sim.z - rc.z;
+        let clampF = 1; // fraction of our tick travel kept before contact
+        let hit = startInside;
+
+        if (!startInside) {
+          const relDist = Math.hypot(
+            this.sim.x - prevX - (rc.x - rPrevX),
+            this.sim.z - prevZ - (rc.z - rPrevZ),
+          );
+          const sub = Math.min(
+            CONTACT_MAX_SUBSTEPS,
+            Math.max(1, Math.ceil(relDist / CONTACT_SUBSTEP_LEN)),
+          );
+          for (let s = 1; s <= sub; s++) {
+            const f = s / sub;
+            const dx =
+              prevX + (this.sim.x - prevX) * f - (rPrevX + (rc.x - rPrevX) * f);
+            const dz =
+              prevZ + (this.sim.z - prevZ) * f - (rPrevZ + (rc.z - rPrevZ) * f);
+            if (q2at(dx, dz) < 1) {
+              hit = true;
+              clampF = f;
+              cdx = dx;
+              cdz = dz;
+              break;
+            }
+          }
+        }
+
+        if (!hit) {
           this.contacts.delete(rcId);
           continue;
         }
-        const q = Math.sqrt(q2);
+
+        // caught a fast crossing mid-tick: pull back to the contact point so we
+        // can't already be sitting on the far side of the other car
+        if (!startInside && clampF < 1) {
+          this.sim.x = prevX + (this.sim.x - prevX) * clampF;
+          this.sim.z = prevZ + (this.sim.z - prevZ) * clampF;
+        }
+
         const isNewContact = !this.contacts.has(rcId);
         this.contacts.add(rcId);
 
-        // contact normal = ellipse gradient, mapped back to world space
-        let nF = dF / (CONTACT_HALF_LEN * CONTACT_HALF_LEN);
-        let nL = dL / (CONTACT_HALF_WID * CONTACT_HALF_WID);
-        const nLen = Math.hypot(nF, nL) || 1;
+        // contact normal = ellipse gradient at the contact offset. When the
+        // centres are ~coincident the gradient is undefined — shove along our
+        // nose so a dead-centre overlap still separates (the old code skipped
+        // it, leaving cars stacked inside each other).
+        let nF = (cdx * fx + cdz * fz) / (halfLen * halfLen);
+        let nL = (cdx * lx + cdz * lz) / (halfWid * halfWid);
+        let nLen = Math.hypot(nF, nL);
+        if (nLen < 1e-4) {
+          nF = 1;
+          nL = 0;
+          nLen = 1;
+        }
         nF /= nLen;
         nL /= nLen;
         const nx = fx * nF + lx * nL;
         const nz = fz * nF + lz * nL;
 
-        // gentle positional separation
-        const pen = (1 - q) * 1.1;
-        this.sim.nudge(nx * pen * 0.45, nz * pen * 0.45);
+        // positional separation along the contact normal (recompute overlap at
+        // the now-clamped pose)
+        const q = Math.sqrt(q2at(this.sim.x - rc.x, this.sim.z - rc.z));
+        if (q < 1) {
+          const pen = (1 - q) * 1.1;
+          this.sim.nudge(nx * pen * 0.45, nz * pen * 0.45);
+        }
 
+        // momentum exchange uses the CLOSING speed BETWEEN the cars, not our
+        // absolute speed, so cars travelling together don't fake an impulse
         const vw = this.sim.velWorld();
-        const closing = -(vw.x * nx + vw.z * nz);
+        const closing = -((vw.x - rc.vx) * nx + (vw.z - rc.vz) * nz);
         if (closing > 0) {
-          // car-to-car is a MOMENTUM EXCHANGE, not a wall: on contact ENTRY
-          // equal masses share the closing speed (we lose ~half on a square
-          // hit; the other car's client shoves them forward with the rest).
-          // While contact persists only a light hold applies — re-cancelling
-          // every physics step would compound to a hard stop in ~100ms.
+          // entry: equal masses split the closing speed (we take ~half on a
+          // square hit; the other car's client shoves them off with the rest).
+          // sustained: a light hold — re-cancelling every step would slam to a
+          // stop in ~100 ms.
           const frontal = Math.abs(nF);
-          // entry: momentum exchange. sustained: gentle hold — 0.03/step at
-          // 60Hz halves residual closing speed roughly every 0.4s
           const k = isNewContact ? 0.35 + 0.3 * frontal : 0.03;
           this.sim.applyImpulse(nx * closing * k, nz * closing * k);
           // only a truly violent square impact crumples a little speed
