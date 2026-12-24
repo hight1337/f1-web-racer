@@ -1,7 +1,0 @@
-node_modules
-dist
-art/out
-*.blend1
-__pycache__
-.venv
-.cloudflare

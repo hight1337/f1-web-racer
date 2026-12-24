@@ -1,29 +1,32 @@
 {
-  "name": "f1web",
+  "name": "f1-web-racer",
   "private": true,
-  "version": "0.1.0",
-  "workspaces": [
-    "shared",
-    "client",
-    "server"
-  ],
+  "version": "1.0.0",
+  "type": "module",
   "scripts": {
-    "dev": "concurrently -n server,client -c blue,green \"npm run dev -w server\" \"npm run dev -w client\"",
-    "build": "npm run typecheck && npm run build -w client",
-    "typecheck": "npm run typecheck -w client && npm run typecheck -w server",
-    "lint": "eslint .",
+    "dev": "vite",
+    "build": "npm run typecheck && vite build",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p server",
     "test": "vitest run",
-    "test:watch": "vitest",
-    "check": "npm run typecheck && npm run lint && npm run test",
-    "start:server": "npm run start -w server",
-    "fetch-tracks": "node tools/fetch-tracks.mjs"
+    "format": "prettier --write .",
+    "deploy": "npm test && cf deploy"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "dependencies": {
+    "@fontsource-variable/sofia-sans-condensed": "^5.3.1",
+    "three": "^0.188.0"
   },
   "devDependencies": {
-    "@eslint/js": "^10.0.1",
-    "concurrently": "^9.1.2",
-    "eslint": "^10.5.0",
-    "globals": "^17.6.0",
-    "typescript-eslint": "^8.61.1",
-    "vitest": "^4.1.9"
+    "@cloudflare/vite-plugin": "^2.2.3",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@types/three": "^0.188.0",
+    "cf": "^1.4.0",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   }
 }

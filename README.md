@@ -1,86 +1,76 @@
-<!-- markdownlint-disable MD033 MD041 -->
-<div align="center">
+# F1 Web Racer
 
-# 🏁 F1 Web Racer
+Open-wheel racing in the browser. Pick a team, line up against nine opponents or send a friend a link and race them. Nothing to install.
 
-**Multiplayer Formula 1 racing in your browser — real circuits, room codes, zero installs.**
+**[Play in the browser](https://f1-web-racer.hight1337.workers.dev)** (needs a computer with a keyboard or a gamepad)
 
-![Three.js](https://img.shields.io/badge/Three.js-000000?logo=three.js&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
-![Node.js](https://img.shields.io/badge/Node.js-339933?logo=node.js&logoColor=white)
-![WebSocket](https://img.shields.io/badge/WebSocket-realtime-e10600)
+![Full throttle down the main straight in Monza](docs/race.jpg)
 
-▶️ **[Play the live version → f1-web-racer.onrender.com](https://f1-web-racer.onrender.com)**
+## What's in the game
 
-</div>
+- **Four real circuits:** Monza, Spa-Francorchamps, Silverstone and Interlagos, with their actual shape and hills.
+- **Nine opponents** who defend, overtake and leave you room, at four levels from Rookie to Ace.
+- **Online races for up to 10 players.** Open a room, send the link, start. Bots fill the empty places, and the race survives a dropped connection.
+- **Time trial** against the ghost of your best lap.
+- **A racing line that shows the braking points:** green for full throttle, yellow for lifting off, red for braking. It is worked out by driving every corner with the same physics as your car.
+- **Arcade handling on top of real physics:** weight transfer, downforce, slipstream and DRS, but the pedals can be floored at any time.
+- **Everything is made with code.** Blender scripts build the cars, trees and grandstands, and the engine sound is synthesized while you drive. There are no audio files in the project.
 
----
+| Menu                        | Seen from the airbox                |
+| --------------------------- | ----------------------------------- |
+| ![Main menu](docs/menu.jpg) | ![Onboard camera](docs/onboard.jpg) |
 
-## 🌐 Live version
+![The first corner of Spa](docs/corner.jpg)
 
-The game is deployed and playable now at
-**<https://f1-web-racer.onrender.com>** — no install required. Open it, hit
-**CREATE RACE**, and share the 4-letter code with friends to race together.
+## Controls
 
-> Hosted on Render's free tier, so the first request after a period of
-> inactivity may take ~30s to wake the server.
+| Action            | Keyboard   | Xbox gamepad | PlayStation gamepad |
+| ----------------- | ---------- | ------------ | ------------------- |
+| Steer             | ← → or A D | Left stick   | Left stick          |
+| Accelerate, brake | ↑ ↓ or W S | RT, LT       | R2, L2              |
+| DRS               | E          | A            | ✕                   |
+| Change the camera | C          | Y            | △                   |
+| Look back         | B          | B            | ○                   |
+| Back to track     | R          | View         | Share               |
+| Pause             | Esc        | Menu         | Options             |
 
-## ✨ Features
+The right stick looks around.
 
-- 🏎️ **Online races for up to 12 drivers** — create a lobby, share a 4-letter code, lights out
-- 🌍 **5 real F1 circuits** built from GPS measurements: Monza, Spa-Francorchamps, Silverstone, Suzuka, Interlagos
-- ⚙️ **Simcade physics** — aero downforce, grip-budget cornering, friction-aware braking, momentum-exchange car contact
-- 🟢 **Racing-line assist** that colors your braking zones live (green / yellow / red), plus real 150-100-50 brake markers
-- 📊 **Broadcast-style HUD** — tachometer with gears, minimap, lap timing, live positions
-- 🎮 **Keyboard, gamepad & touch** support — analog steering and triggers on a pad, on-screen pedals and steering on phones and tablets
-- 💨 The details: F1 start-light sequence, tire smoke, painted starting grid, finish countdown, DNF rules
+## Running it locally
 
-## 🚀 Quick start
+You need Node.js 22.12 or newer and a browser with WebGL 2.
 
 ```bash
 npm install
-npm run dev      # server :8090 + client :5173
+npm run dev
 ```
 
-Open <http://localhost:5173> — practice solo or **CREATE RACE** and share the code.
+The game and the room server open together at http://localhost:5179.
 
-Production build (one container serves everything):
+## Development
 
-```bash
-docker build -t f1web .
-docker run -p 8090:8090 f1web
-```
+- `npm test` runs whole races on every circuit without a browser and checks the physics, the racing line and the network code.
+- `npm run build` checks the types and builds the game.
+- `npm run deploy` runs the tests and publishes to Cloudflare. Sign in once with `npx cf auth login`.
+- http://localhost:5179/?dev exposes `G` in the console: `G.run(10)` drives ten seconds on autopilot. Nothing is saved in this mode.
+- http://localhost:5179/viewer.html shows the car model on its own.
+- `sh art/run.sh car.py bake` rebuilds a model with Blender 5.3; `art/paint.py` and `art/tex.py` paint the textures and need Python with NumPy and Pillow.
 
-## 🎮 Controls
+| Where       | What                                                                                |
+| ----------- | ----------------------------------------------------------------------------------- |
+| `src/sim/`  | The race without any graphics: car physics, circuits, opponents, rules, racing line |
+| `src/net/`  | Online play: messages, shared clock, prediction of the other cars                   |
+| `src/game/` | The game itself: races, camera, sound, input, settings, records                     |
+| `src/ui/`   | Menu, room, race screen, dialogs                                                    |
+| `src/view/` | Everything that is drawn: cars, circuits, sky, effects                              |
+| `src/data/` | Circuits, teams and drivers                                                         |
+| `server/`   | The room server, a Cloudflare Durable Object                                        |
+| `art/`      | Blender and Python scripts behind the models and textures                           |
 
-| Input | Action |
-| --- | --- |
-| `W` / `↑` | Throttle |
-| `S` / `↓` | Brake / reverse |
-| `A` `D` / `←` `→` | Steer |
-| `R` | Reset to track |
-| `L` | Toggle racing line |
-| `M` | Mute engine |
-| `Esc` | Leave race |
-| 🎮 Left stick / RT / LT / △ | Steer / throttle / brake / reset |
-| 📱 On-screen steer / GAS / BRAKE | Touch driving (phones & tablets, landscape) |
+### How online play works
 
-## 🧱 Under the hood
+Every player simulates their own car, and the host also drives the bots. Twenty times a second each game sends the state of its cars together with the pedals and the steering. The others run the same physics forward to the present moment, so cars move smoothly instead of jumping between old positions. If somebody leaves, the computer takes their car over.
 
-```text
-shared/   real track centerlines, typed wire protocol
-client/   Three.js renderer, 60 Hz physics, race logic, HUD
-server/   Node room server: lobbies, countdown, 20 Hz state relay, results
-```
+## Credits
 
-Each player simulates their own car locally for zero input latency; opponents
-render through jitter-smoothed snapshot interpolation. Checkpoint gates make
-cut laps worthless, and all driver aids derive from the same grip model as
-the physics — tuning one constant retunes the game.
-
-## 📦 Credits
-
-Circuit centerline data from the open
-[TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database).
-Circuit names are used descriptively; this is a fan project, not affiliated
-with Formula 1.
+Circuit shapes come from the [TUMFTM racetrack database](https://github.com/TUMFTM/racetrack-database). This is a fan project and is not affiliated with Formula 1; the teams and drivers are invented.

@@ -546,7 +546,7 @@ export class Game {
     this.wrongFor = wrongWay(me, race) ? this.wrongFor + dt : 0;
     let alert = '';
     if (this.wrongFor > 0.7) alert = 'Wrong way';
-    else if (me.stuck > 1.8 && race.time > 4 && !me.done)
+    else if (me.stuck > 1.8 && race.time > 4 && !me.done && (c.thr > 0.3 || c.surf.some((v) => v !== Surf.Road)))
       alert = `Press ${buttonFor(this.ui.device, 'Back to track')} to get back on track`;
     hud?.refresh(alert);
     const near = alongside(me, race);

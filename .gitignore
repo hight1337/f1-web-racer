@@ -1,5 +1,10 @@
 node_modules/
 dist/
+.cloudflare/
+.playwright-mcp/
+art/.venv/
+art/out/
+__pycache__/
+*.blend1
 *.log
 .DS_Store
-.playwright-mcp/
