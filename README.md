@@ -51,7 +51,7 @@ The game and the room server open together at http://localhost:5179.
 
 - `npm test` runs whole races on every circuit without a browser and checks the physics, the racing line and the network code.
 - `npm run build` checks the types and builds the game.
-- `npm run deploy` runs the tests and publishes to Cloudflare. Sign in once with `npx cf auth login`.
+- Every push to `main` is checked and published to Cloudflare automatically. If a test fails, the site stays as it was. `npm run deploy` publishes by hand (sign in once with `npx cf auth login`).
 - http://localhost:5179/?dev exposes `G` in the console: `G.run(10)` drives ten seconds on autopilot. Nothing is saved in this mode.
 - http://localhost:5179/viewer.html shows the car model on its own.
 - `sh art/run.sh car.py bake` rebuilds a model with Blender 5.3; `art/paint.py` and `art/tex.py` paint the textures and need Python with NumPy and Pillow (`pip install numpy pillow`). Intermediate files go to `art/out`, which is not in the repository, so run the Blender step first.
