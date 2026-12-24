@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
-import { tex } from './assets';
+import { download, tex } from './assets';
 
 /** direction towards the sun; matches the sun the sky was rendered with */
 export const SUN = new THREE.Vector3(0.55, 0, 0.835).normalize().multiplyScalar(Math.cos(0.541)).setY(Math.sin(0.541));
@@ -9,11 +9,16 @@ export const SUN_COLOR = new THREE.Color(1, 0.885, 0.735);
 export const SUN_POWER = 7.5;
 export const HAZE = new THREE.Color(0.6, 0.7, 0.8);
 
+async function loadHdr(file: string) {
+  const url = URL.createObjectURL(await (await download(file)).blob());
+  try {
+    return await new HDRLoader().loadAsync(url);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 export async function buildSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
-  const [map, hdr] = await Promise.all([
-    tex('tex/sky.webp', { aniso: 1 }),
-    new HDRLoader().loadAsync(import.meta.env.BASE_URL + 'tex/env.hdr'),
-  ]);
+  const [map, hdr] = await Promise.all([tex('tex/sky.webp', { aniso: 1 }), loadHdr('tex/env.hdr')]);
   map.wrapS = THREE.RepeatWrapping;
   map.generateMipmaps = false;
   map.minFilter = THREE.LinearFilter;

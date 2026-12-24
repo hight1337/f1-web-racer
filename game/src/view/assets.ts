@@ -10,6 +10,22 @@ export function initAssets(r: THREE.WebGLRenderer, limit: number) {
   maxTex = Math.min(limit, r.capabilities.maxTextureSize);
 }
 
+/** pauses before asking again for a file that did not arrive, ms */
+const RETRY = [400, 1500, 4000];
+/** one lost file must not end the game: ask a few times before giving up */
+export async function download(file: string): Promise<Response> {
+  for (let i = 0; ; i++) {
+    try {
+      const reply = await fetch(BASE + file, i ? { cache: 'reload' } : undefined);
+      if (reply.ok) return reply;
+      throw new Error(`${file}: ${reply.status}`);
+    } catch (e) {
+      if (i >= RETRY.length) throw e;
+      await new Promise((next) => setTimeout(next, RETRY[i]));
+    }
+  }
+}
+
 const texCache = new Map<string, Promise<THREE.Texture>>();
 export function tex(
   file: string,
@@ -19,9 +35,7 @@ export function tex(
   let p = texCache.get(key);
   if (!p) {
     p = (async () => {
-      const reply = await fetch(BASE + file);
-      if (!reply.ok) throw new Error(`${file}: ${reply.status}`);
-      const blob = await reply.blob();
+      const blob = await (await download(file)).blob();
       const o: ImageBitmapOptions = {
         premultiplyAlpha: 'none',
         colorSpaceConversion: 'none',
@@ -58,14 +72,15 @@ const glbCache = new Map<string, Promise<Map<string, THREE.Mesh>>>();
 export function glb(file: string): Promise<Map<string, THREE.Mesh>> {
   let p = glbCache.get(file);
   if (!p) {
-    p = new GLTFLoader().loadAsync(BASE + file).then((g) => {
+    p = (async () => {
+      const g = await new GLTFLoader().parseAsync(await (await download(file)).arrayBuffer(), BASE);
       const m = new Map<string, THREE.Mesh>();
       g.scene.updateMatrixWorld(true);
       g.scene.traverse((o) => {
         if ((o as THREE.Mesh).isMesh) m.set(o.name, o as THREE.Mesh);
       });
       return m;
-    });
+    })();
     glbCache.set(file, p);
   }
   return p;

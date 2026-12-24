@@ -17,7 +17,8 @@ export class Navigator {
   /** the most useful control of a screen */
   selectFirst(box: HTMLElement) {
     const q = (s: string) => box.querySelector<HTMLElement>(s);
-    this.select(q('.opt .pick') ?? q('.go, .pri'));
+    // a guest cannot change the race: skip what is fixed for them
+    this.select(q('.opt:not(.fixed) .pick') ?? q('.go:not([hidden]), .pri'));
   }
 
   move(box: HTMLElement, n: Nav) {
