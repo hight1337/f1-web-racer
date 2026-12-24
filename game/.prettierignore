@@ -1,0 +1,5 @@
+public
+.cloudflare
+art
+src/data/*.json
+package-lock.json

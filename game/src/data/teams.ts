@@ -1,4 +1,12 @@
-export interface Team { id: string; name: string; main: number; second: number; accent: number; logo: number; livery: 1 | 2 | 3 }
+export interface Team {
+  id: string;
+  name: string;
+  main: number;
+  second: number;
+  accent: number;
+  logo: number;
+  livery: 1 | 2 | 3;
+}
 /** invented teams: colours only, no real brands */
 export const TEAMS: Team[] = [
   { id: 'aurora', name: 'Aurora', main: 0x0b2a6b, second: 0x050b1f, accent: 0xff6a13, logo: 0xf4f6fa, livery: 1 },
